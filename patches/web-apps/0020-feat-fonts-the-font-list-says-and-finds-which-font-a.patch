@@ -1,0 +1,631 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:33:19 +0000
+Subject: [PATCH] feat(fonts): the font list says and finds which font a
+ replacement fits
+
+"Carlito (compatible with Calibri)" in the opened list only. Typing Calibri, Aptos or Arial offers the
+replacement when the font itself is not installed. Typed letters are no longer overwritten by the
+completion of the letter before while a key is held.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CCV1sTBnCtZkC5tab4moNR
+---
+ .../main/lib/component/ComboBoxFonts.js       |  47 ++++++-
+ .../common/main/lib/elixir-localfonts/Core.js |  18 ++-
+ .../main/lib/elixir-localfonts/Strings.js     | 132 ++++++++++++------
+ apps/common/main/resources/less/combobox.less |  22 +++
+ test/unit-tests/local-font-selection.test.cjs |   8 ++
+ 5 files changed, 180 insertions(+), 47 deletions(-)
+
+diff --git a/apps/common/main/lib/component/ComboBoxFonts.js b/apps/common/main/lib/component/ComboBoxFonts.js
+index 38b0e2e1..f0ecc7a6 100644
+--- a/apps/common/main/lib/component/ComboBoxFonts.js
++++ b/apps/common/main/lib/component/ComboBoxFonts.js
+@@ -419,11 +419,12 @@ define([
+                     e.keyCode !== Common.UI.Keys.INSERT && e.keyCode !== Common.UI.Keys.TAB){
+                     e.stopPropagation();
+                     this.selectCandidate(e.keyCode == Common.UI.Keys.DELETE || e.keyCode == Common.UI.Keys.BACKSPACE);
+-                    if (this._selectedItem && !this._isComposition) {
++                    if (this._selectedItem && !this._replacement && !this._isComposition) {
+                         var me = this;
+                         if (me._timerSelection===undefined)
+                             me._timerSelection = setInterval(function(){
+-                                if ((new Date()) - me._inInputKeyDown<100 || !me._selectedItem) return;
++                                if (me._isKeyDown || (new Date()) - me._inInputKeyDown<100 || !me._selectedItem) return;
++                                if (me._replacement) { clearInterval(me._timerSelection); me._timerSelection = undefined; return; }
+ 
+                                 clearInterval(me._timerSelection);
+                                 me._timerSelection = undefined;
+@@ -502,6 +503,10 @@ define([
+                     return;
+                 }
+ 
++                if (this._replacement && this._replacement.typed === val && this.lastValue !== val)
++                    val = this._replacement.name;
++                this._replacement = null;
++
+                 record[this.valueField] = val;
+                 record[this.displayField] = val;
+ 
+@@ -754,6 +759,22 @@ define([
+                     return (full) ? (font[me.displayField].toLowerCase() == inputVal) : (font[me.displayField].toLowerCase().indexOf(inputVal) == 0)
+                 });
+ 
++                // "Calibri" is not installed: offer the font that replaces it, also before "Calibri Light Metric"
++                var lf = window.Common.ElixirLocalFonts,
++                    replacement = (!font || / Metric$/.test(font[me.displayField])) && lf && lf.compatibleWith ? lf.compatibleWith(inputVal, full) : null;
++                this._replacement = null;
++                if (replacement) {
++                    var byName = function(name) { return _.find(me._fontsArray, function(font) { return font[me.displayField] === name; }); },
++                        original = byName(lf.COMPATIBLE[replacement]),
++                        other = byName(replacement);
++                    if (original) {
++                        font = original;
++                    } else if (other) {
++                        font = other;
++                        this._replacement = {typed: this._input.val(), name: replacement};
++                    }
++                }
++
+                 if (font) {
+                     this._selectedItem = this.store.findWhere({
+                         id: font.id
+@@ -829,6 +850,7 @@ define([
+                                     ? lf.thumbnail(fname, me.spriteThumbs.width, me.spriteThumbs.heightOne, iconWidth, iconHeight)
+                                     : me.spriteThumbs.getImage(index);
+ 
++                            fontImage = me.addHint(fname, fontImage);
+                             me.tiles[j] = fontImage;
+                             $(listItems[j]).get(0).appendChild(fontImage);
+                         }
+@@ -841,6 +863,27 @@ define([
+                 }
+             },
+ 
++            // behind the picture of a replacement font: what it fits, like "(compatible with Calibri)"
++            addHint: function(name, image) {
++                var lf = window.Common.ElixirLocalFonts,
++                    original = lf && lf.COMPATIBLE && lf.COMPATIBLE[name];
++                if (!original || !image.getContext) return image;
++
++                var width = image.width, height = image.height, end = 0,
++                    pixels = image.getContext('2d').getImageData(0, 0, width, height).data;
++                for (var i = 3; i < pixels.length; i += 4)
++                    if (pixels[i]) end = Math.max(end, (i >> 2) % width + 1);
++
++                var tile = document.createElement('span'), hint = document.createElement('span');
++                tile.className = 'font-tile';
++                hint.className = 'font-hint';
++                hint.textContent = '(' + lf.t('compatible', original) + ')';
++                hint.style.left = Math.ceil(end * iconWidth / width) + 'px';
++                tile.appendChild(image);
++                tile.appendChild(hint);
++                return tile;
++            },
++
+             flushVisibleFontsTiles: function() {
+                 for (var j = this.tiles.length - 1; j >= 0; --j) {
+                     if (this.tiles[j]) {
+diff --git a/apps/common/main/lib/elixir-localfonts/Core.js b/apps/common/main/lib/elixir-localfonts/Core.js
+index d7852e69..b47f9855 100644
+--- a/apps/common/main/lib/elixir-localfonts/Core.js
++++ b/apps/common/main/lib/elixir-localfonts/Core.js
+@@ -35,7 +35,23 @@ define([], function () {
+     LF.METRIC_CLONES = ['Carlito', 'Caladea', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono',
+         'Liberation Sans Narrow', 'Arimo', 'Tinos', 'Cousine', 'Gelasio Metric', 'Selawik',
+         'Archivo Black Metric', 'Comic Relief Metric', 'URW Gothic Metric', 'Verdana Metric',
+-        'Tahoma Metric', 'Roboto Metric', 'P052'];
++        'Tahoma Metric', 'Roboto Metric', 'P052',
++        'Intos', 'Intos Display', 'Intos Narrow', 'Intos Serif', 'Intos Semibold'];
++
++    // Shown behind these fonts in the font box, and found there: the font whose widths they have.
++    LF.COMPATIBLE = {
++        'Carlito': 'Calibri', 'Caladea': 'Cambria', 'Liberation Sans': 'Arial', 'Liberation Serif': 'Times New Roman',
++        'Liberation Mono': 'Courier New', 'Liberation Sans Narrow': 'Arial Narrow', 'Intos': 'Aptos',
++        'Intos Display': 'Aptos Display', 'Intos Narrow': 'Aptos Narrow', 'Intos Serif': 'Aptos Serif', 'Intos Semibold': 'Aptos SemiBold'
++    };
++    // The replacement for a typed font name (or its beginning, unless "whole").
++    LF.compatibleWith = function (typed, whole) {
++        typed = String(typed || '').toLowerCase();
++        return typed ? Object.keys(LF.COMPATIBLE).filter(function (name) {
++            var original = LF.COMPATIBLE[name].toLowerCase();
++            return whole ? original === typed : original.indexOf(typed) === 0;
++        })[0] || null : null;
++    };
+ 
+     // ---- storage ---------------------------------------------------------------------------------
+     function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+diff --git a/apps/common/main/lib/elixir-localfonts/Strings.js b/apps/common/main/lib/elixir-localfonts/Strings.js
+index b87fb4fa..29d65800 100644
+--- a/apps/common/main/lib/elixir-localfonts/Strings.js
++++ b/apps/common/main/lib/elixir-localfonts/Strings.js
+@@ -29,7 +29,8 @@ define([], function () {
+             notFound: 'Not installed on this computer either: {0}.',
+             reopen: 'Reopen the document to lay it out with these fonts.',
+             reload: 'Reload now',
+-            badge: 'On this computer'
++            badge: 'On this computer',
++            compatible: 'compatible with {0}'
+         },
+         fr: {
+             missing: 'Ce document utilise des polices absentes du serveur ({0}).',
+@@ -48,7 +49,8 @@ define([], function () {
+             notFound: 'Non installées non plus sur cet ordinateur : {0}.',
+             reopen: 'Rouvrez le document pour le mettre en page avec ces polices.',
+             reload: 'Recharger',
+-            badge: 'Sur cet ordinateur'
++            badge: 'Sur cet ordinateur',
++            compatible: 'compatible avec {0}'
+         },
+         de: {
+             missing: 'Dieses Dokument verwendet Schriftarten, die auf dem Server nicht verfügbar sind ({0}).',
+@@ -67,7 +69,8 @@ define([], function () {
+             notFound: 'Auch auf diesem Computer nicht installiert: {0}.',
+             reopen: 'Öffnen Sie das Dokument erneut, um es mit diesen Schriftarten zu layouten.',
+             reload: 'Jetzt neu laden',
+-            badge: 'Auf diesem Computer'
++            badge: 'Auf diesem Computer',
++            compatible: 'kompatibel zu {0}'
+         },
+         es: {
+             missing: 'Este documento usa fuentes que no están disponibles en el servidor ({0}).',
+@@ -86,7 +89,8 @@ define([], function () {
+             notFound: 'Tampoco están instaladas en este equipo: {0}.',
+             reopen: 'Vuelva a abrir el documento para maquetarlo con estas fuentes.',
+             reload: 'Recargar',
+-            badge: 'En este equipo'
++            badge: 'En este equipo',
++            compatible: 'compatible con {0}'
+         },
+         it: {
+             missing: 'Questo documento usa caratteri non disponibili sul server ({0}).',
+@@ -105,7 +109,8 @@ define([], function () {
+             notFound: 'Non installati nemmeno su questo computer: {0}.',
+             reopen: 'Riapri il documento per impaginarlo con questi caratteri.',
+             reload: 'Ricarica',
+-            badge: 'Su questo computer'
++            badge: 'Su questo computer',
++            compatible: 'compatibile con {0}'
+         },
+         pt: {
+             missing: 'Este documento usa fontes que não estão disponíveis no servidor ({0}).',
+@@ -124,7 +129,8 @@ define([], function () {
+             notFound: 'Também não instaladas neste computador: {0}.',
+             reopen: 'Reabra o documento para diagramá-lo com estas fontes.',
+             reload: 'Recarregar',
+-            badge: 'Neste computador'
++            badge: 'Neste computador',
++            compatible: 'compatível com {0}'
+         },
+         nl: {
+             missing: 'Dit document gebruikt lettertypen die niet op de server beschikbaar zijn ({0}).',
+@@ -143,7 +149,8 @@ define([], function () {
+             notFound: 'Ook niet geïnstalleerd op deze computer: {0}.',
+             reopen: 'Open het document opnieuw om het met deze lettertypen op te maken.',
+             reload: 'Nu opnieuw laden',
+-            badge: 'Op deze computer'
++            badge: 'Op deze computer',
++            compatible: 'compatibel met {0}'
+         },
+         ru: {
+             missing: 'Этот документ использует шрифты, недоступные на сервере ({0}).',
+@@ -162,7 +169,8 @@ define([], function () {
+             notFound: 'Также не установлены на этом компьютере: {0}.',
+             reopen: 'Откройте документ заново, чтобы применить эти шрифты к вёрстке.',
+             reload: 'Перезагрузить',
+-            badge: 'На этом компьютере'
++            badge: 'На этом компьютере',
++            compatible: 'совместим с {0}'
+         },
+         pl: {
+             missing: 'Ten dokument używa czcionek niedostępnych na serwerze ({0}).',
+@@ -181,7 +189,8 @@ define([], function () {
+             notFound: 'Również niezainstalowane na tym komputerze: {0}.',
+             reopen: 'Otwórz dokument ponownie, aby złożyć go z tymi czcionkami.',
+             reload: 'Załaduj ponownie',
+-            badge: 'Na tym komputerze'
++            badge: 'Na tym komputerze',
++            compatible: 'zgodna z {0}'
+         },
+         ja: {
+             missing: 'この文書はサーバーにないフォント（{0}）を使用しています。',
+@@ -200,7 +209,8 @@ define([], function () {
+             notFound: 'このコンピューターにもインストールされていません：{0}。',
+             reopen: 'このフォントでレイアウトするには、文書を開き直してください。',
+             reload: '今すぐ再読み込み',
+-            badge: 'このコンピューター'
++            badge: 'このコンピューター',
++            compatible: '{0} 互換'
+         },
+         zh: {
+             missing: '此文档使用了服务器上没有的字体（{0}）。',
+@@ -219,7 +229,8 @@ define([], function () {
+             notFound: '此计算机上也未安装：{0}。',
+             reopen: '请重新打开文档，以使用这些字体排版。',
+             reload: '立即重新加载',
+-            badge: '此计算机上'
++            badge: '此计算机上',
++            compatible: '与 {0} 兼容'
+         }
+     };
+ 
+@@ -263,7 +274,8 @@ define([], function () {
+             "notFound": "خطوط غير متاحة: {0}.",
+             "reopen": "أعد فتح المستند لتطبيق هذه الخطوط.",
+             "reload": "إعادة التحميل الآن",
+-            "badge": "على هذا الكمبيوتر"
++            "badge": "على هذا الكمبيوتر",
++            "compatible": "متوافق مع {0}"
+     };
+ 
+     LF.Strings["az"] = {
+@@ -287,7 +299,8 @@ define([], function () {
+             "notFound": "Əlçatan olmayan şriftlər: {0}.",
+             "reopen": "Bu şriftləri tətbiq etmək üçün sənədi yenidən açın.",
+             "reload": "İndi yenidən yüklə",
+-            "badge": "Bu kompüterdə"
++            "badge": "Bu kompüterdə",
++            "compatible": "{0} ilə uyğundur"
+     };
+ 
+     LF.Strings["be"] = {
+@@ -311,7 +324,8 @@ define([], function () {
+             "notFound": "Недаступныя шрыфты: {0}.",
+             "reopen": "Адкрыйце дакумент нанова, каб ужыць гэтыя шрыфты.",
+             "reload": "Перазагрузіць зараз",
+-            "badge": "На гэтым камп’ютары"
++            "badge": "На гэтым камп’ютары",
++            "compatible": "сумяшчальны з {0}"
+     };
+ 
+     LF.Strings["bg"] = {
+@@ -335,7 +349,8 @@ define([], function () {
+             "notFound": "Недостъпни шрифтове: {0}.",
+             "reopen": "Отворете документа отново, за да приложите тези шрифтове.",
+             "reload": "Презареждане сега",
+-            "badge": "На този компютър"
++            "badge": "На този компютър",
++            "compatible": "съвместим с {0}"
+     };
+ 
+     LF.Strings["ca"] = {
+@@ -359,7 +374,8 @@ define([], function () {
+             "notFound": "Tipus de lletra no disponibles: {0}.",
+             "reopen": "Torneu a obrir el document per aplicar aquests tipus de lletra.",
+             "reload": "Torna a carregar ara",
+-            "badge": "En aquest ordinador"
++            "badge": "En aquest ordinador",
++            "compatible": "compatible amb {0}"
+     };
+ 
+     LF.Strings["cs"] = {
+@@ -383,7 +399,8 @@ define([], function () {
+             "notFound": "Nedostupná písma: {0}.",
+             "reopen": "Znovu otevřete dokument, aby se použila tato písma.",
+             "reload": "Znovu načíst",
+-            "badge": "V tomto počítači"
++            "badge": "V tomto počítači",
++            "compatible": "kompatibilní s {0}"
+     };
+ 
+     LF.Strings["da"] = {
+@@ -407,7 +424,8 @@ define([], function () {
+             "notFound": "Utilgængelige skrifttyper: {0}.",
+             "reopen": "Åbn dokumentet igen for at anvende disse skrifttyper.",
+             "reload": "Genindlæs nu",
+-            "badge": "På denne computer"
++            "badge": "På denne computer",
++            "compatible": "kompatibel med {0}"
+     };
+ 
+     LF.Strings["el"] = {
+@@ -431,7 +449,8 @@ define([], function () {
+             "notFound": "Μη διαθέσιμες γραμματοσειρές: {0}.",
+             "reopen": "Ανοίξτε ξανά το έγγραφο για να εφαρμοστούν αυτές οι γραμματοσειρές.",
+             "reload": "Επαναφόρτωση τώρα",
+-            "badge": "Σε αυτόν τον υπολογιστή"
++            "badge": "Σε αυτόν τον υπολογιστή",
++            "compatible": "συμβατή με {0}"
+     };
+ 
+     LF.Strings["eu"] = {
+@@ -455,7 +474,8 @@ define([], function () {
+             "notFound": "Erabilgarri ez dauden letra-tipoak: {0}.",
+             "reopen": "Ireki berriro dokumentua letra-tipo hauek aplikatzeko.",
+             "reload": "Birkargatu orain",
+-            "badge": "Ordenagailu honetan"
++            "badge": "Ordenagailu honetan",
++            "compatible": "{0} letra-tipoarekin bateragarria"
+     };
+ 
+     LF.Strings["fi"] = {
+@@ -479,7 +499,8 @@ define([], function () {
+             "notFound": "Fontit eivät ole käytettävissä: {0}.",
+             "reopen": "Avaa asiakirja uudelleen näiden fonttien käyttämiseksi.",
+             "reload": "Lataa uudelleen nyt",
+-            "badge": "Tässä tietokoneessa"
++            "badge": "Tässä tietokoneessa",
++            "compatible": "yhteensopiva: {0}"
+     };
+ 
+     LF.Strings["gl"] = {
+@@ -503,7 +524,8 @@ define([], function () {
+             "notFound": "Tipos de letra non dispoñibles: {0}.",
+             "reopen": "Abra de novo o documento para aplicar estas fontes.",
+             "reload": "Recargar agora",
+-            "badge": "Neste computador"
++            "badge": "Neste computador",
++            "compatible": "compatible con {0}"
+     };
+ 
+     LF.Strings["he"] = {
+@@ -527,7 +549,8 @@ define([], function () {
+             "notFound": "גופנים לא זמינים: {0}.",
+             "reopen": "יש לפתוח מחדש את המסמך כדי להחיל גופנים אלה.",
+             "reload": "טעינה מחדש כעת",
+-            "badge": "במחשב זה"
++            "badge": "במחשב זה",
++            "compatible": "תואם ל-{0}"
+     };
+ 
+     LF.Strings["hu"] = {
+@@ -551,7 +574,8 @@ define([], function () {
+             "notFound": "Nem elérhető betűtípusok: {0}.",
+             "reopen": "Nyissa meg újra a dokumentumot e betűtípusok alkalmazásához.",
+             "reload": "Újratöltés most",
+-            "badge": "Ezen a számítógépen"
++            "badge": "Ezen a számítógépen",
++            "compatible": "kompatibilis: {0}"
+     };
+ 
+     LF.Strings["hy"] = {
+@@ -575,7 +599,8 @@ define([], function () {
+             "notFound": "Անհասանելի տառատեսակներ՝ {0}։",
+             "reopen": "Կրկին բացեք փաստաթուղթը՝ այս տառատեսակները կիրառելու համար։",
+             "reload": "Վերաբեռնել հիմա",
+-            "badge": "Այս համակարգչում"
++            "badge": "Այս համակարգչում",
++            "compatible": "համատեղելի է {0}-ի հետ"
+     };
+ 
+     LF.Strings["id"] = {
+@@ -599,7 +624,8 @@ define([], function () {
+             "notFound": "Font tidak tersedia: {0}.",
+             "reopen": "Buka kembali dokumen untuk menerapkan font ini.",
+             "reload": "Muat ulang sekarang",
+-            "badge": "Di komputer ini"
++            "badge": "Di komputer ini",
++            "compatible": "kompatibel dengan {0}"
+     };
+ 
+     LF.Strings["ko"] = {
+@@ -623,7 +649,8 @@ define([], function () {
+             "notFound": "사용할 수 없는 글꼴: {0}.",
+             "reopen": "이 글꼴을 적용하려면 문서를 다시 여세요.",
+             "reload": "지금 새로 고침",
+-            "badge": "이 컴퓨터에 있음"
++            "badge": "이 컴퓨터에 있음",
++            "compatible": "{0} 호환"
+     };
+ 
+     LF.Strings["lo"] = {
+@@ -647,7 +674,8 @@ define([], function () {
+             "notFound": "ຟອນທີ່ບໍ່ມີ: {0}.",
+             "reopen": "ເປີດເອກະສານຄືນເພື່ອນຳໃຊ້ຟອນເຫຼົ່ານີ້.",
+             "reload": "ໂຫຼດຄືນດຽວນີ້",
+-            "badge": "ໃນຄອມພິວເຕີນີ້"
++            "badge": "ໃນຄອມພິວເຕີນີ້",
++            "compatible": "ໃຊ້ແທນ {0} ໄດ້"
+     };
+ 
+     LF.Strings["lv"] = {
+@@ -671,7 +699,8 @@ define([], function () {
+             "notFound": "Nepieejami fonti: {0}.",
+             "reopen": "Atveriet dokumentu vēlreiz, lai lietotu šos fontus.",
+             "reload": "Pārlādēt tagad",
+-            "badge": "Šajā datorā"
++            "badge": "Šajā datorā",
++            "compatible": "saderīgs ar {0}"
+     };
+ 
+     LF.Strings["ms"] = {
+@@ -695,7 +724,8 @@ define([], function () {
+             "notFound": "Fon tidak tersedia: {0}.",
+             "reopen": "Buka semula dokumen untuk menggunakan fon ini.",
+             "reload": "Muat semula sekarang",
+-            "badge": "Pada komputer ini"
++            "badge": "Pada komputer ini",
++            "compatible": "serasi dengan {0}"
+     };
+ 
+     LF.Strings["no"] = {
+@@ -719,7 +749,8 @@ define([], function () {
+             "notFound": "Utilgjengelige skrifter: {0}.",
+             "reopen": "Åpne dokumentet på nytt for å bruke disse skriftene.",
+             "reload": "Last inn på nytt nå",
+-            "badge": "På denne datamaskinen"
++            "badge": "På denne datamaskinen",
++            "compatible": "kompatibel med {0}"
+     };
+ 
+     LF.Strings["ro"] = {
+@@ -743,7 +774,8 @@ define([], function () {
+             "notFound": "Fonturi indisponibile: {0}.",
+             "reopen": "Redeschideți documentul pentru a aplica aceste fonturi.",
+             "reload": "Reîncărcați acum",
+-            "badge": "Pe acest computer"
++            "badge": "Pe acest computer",
++            "compatible": "compatibil cu {0}"
+     };
+ 
+     LF.Strings["si"] = {
+@@ -767,7 +799,8 @@ define([], function () {
+             "notFound": "නොමැති අකුරු: {0}.",
+             "reopen": "මෙම අකුරු යෙදීමට ලේඛනය නැවත විවෘත කරන්න.",
+             "reload": "දැන් නැවත පූරණය කරන්න",
+-            "badge": "මෙම පරිගණකයේ"
++            "badge": "මෙම පරිගණකයේ",
++            "compatible": "{0} සමඟ ගැළපේ"
+     };
+ 
+     LF.Strings["sk"] = {
+@@ -791,7 +824,8 @@ define([], function () {
+             "notFound": "Nedostupné písma: {0}.",
+             "reopen": "Znovu otvorte dokument, aby sa použili tieto písma.",
+             "reload": "Znovu načítať",
+-            "badge": "V tomto počítači"
++            "badge": "V tomto počítači",
++            "compatible": "kompatibilné s {0}"
+     };
+ 
+     LF.Strings["sl"] = {
+@@ -815,7 +849,8 @@ define([], function () {
+             "notFound": "Nerazpoložljive pisave: {0}.",
+             "reopen": "Znova odprite dokument, da uporabite te pisave.",
+             "reload": "Znova naloži zdaj",
+-            "badge": "V tem računalniku"
++            "badge": "V tem računalniku",
++            "compatible": "združljivo z {0}"
+     };
+ 
+     LF.Strings["sq"] = {
+@@ -839,7 +874,8 @@ define([], function () {
+             "notFound": "Fonte të padisponueshme: {0}.",
+             "reopen": "Rihapeni dokumentin për të zbatuar këto shkronja.",
+             "reload": "Ringarkoje tani",
+-            "badge": "Në këtë kompjuter"
++            "badge": "Në këtë kompjuter",
++            "compatible": "i përputhshëm me {0}"
+     };
+ 
+     LF.Strings["sr"] = {
+@@ -863,7 +899,8 @@ define([], function () {
+             "notFound": "Nedostupni fontovi: {0}.",
+             "reopen": "Ponovo otvorite dokument da primenite ove fontove.",
+             "reload": "Ponovo učitaj sada",
+-            "badge": "Na ovom računaru"
++            "badge": "Na ovom računaru",
++            "compatible": "kompatibilan sa {0}"
+     };
+ 
+     LF.Strings["sr-cyrl"] = {
+@@ -887,7 +924,8 @@ define([], function () {
+             "notFound": "Недоступни фонтови: {0}.",
+             "reopen": "Поново отворите документ да примените ове фонтове.",
+             "reload": "Поново учитај сада",
+-            "badge": "На овом рачунару"
++            "badge": "На овом рачунару",
++            "compatible": "компатибилан са {0}"
+     };
+ 
+     LF.Strings["sv"] = {
+@@ -911,7 +949,8 @@ define([], function () {
+             "notFound": "Otillgängliga teckensnitt: {0}.",
+             "reopen": "Öppna dokumentet igen för att använda dessa teckensnitt.",
+             "reload": "Läs in igen nu",
+-            "badge": "På den här datorn"
++            "badge": "På den här datorn",
++            "compatible": "kompatibelt med {0}"
+     };
+ 
+     LF.Strings["tr"] = {
+@@ -935,7 +974,8 @@ define([], function () {
+             "notFound": "Kullanılamayan yazı tipleri: {0}.",
+             "reopen": "Bu yazı tiplerini uygulamak için belgeyi yeniden açın.",
+             "reload": "Şimdi yeniden yükle",
+-            "badge": "Bu bilgisayarda"
++            "badge": "Bu bilgisayarda",
++            "compatible": "{0} ile uyumlu"
+     };
+ 
+     LF.Strings["uk"] = {
+@@ -959,7 +999,8 @@ define([], function () {
+             "notFound": "Недоступні шрифти: {0}.",
+             "reopen": "Відкрийте документ знову, щоб застосувати ці шрифти.",
+             "reload": "Перезавантажити зараз",
+-            "badge": "На цьому комп’ютері"
++            "badge": "На цьому комп’ютері",
++            "compatible": "сумісний з {0}"
+     };
+ 
+     LF.Strings["ur"] = {
+@@ -983,7 +1024,8 @@ define([], function () {
+             "notFound": "غیر دستیاب فونٹ: {0}۔",
+             "reopen": "ان فونٹس کو لاگو کرنے کے لیے دستاویز دوبارہ کھولیں۔",
+             "reload": "ابھی دوبارہ لوڈ کریں",
+-            "badge": "اس کمپیوٹر پر"
++            "badge": "اس کمپیوٹر پر",
++            "compatible": "{0} کے ساتھ مطابقت پذیر"
+     };
+ 
+     LF.Strings["vi"] = {
+@@ -1007,7 +1049,8 @@ define([], function () {
+             "notFound": "Phông chữ không có: {0}.",
+             "reopen": "Mở lại tài liệu để áp dụng các phông chữ này.",
+             "reload": "Tải lại ngay",
+-            "badge": "Trên máy tính này"
++            "badge": "Trên máy tính này",
++            "compatible": "tương thích với {0}"
+     };
+ 
+     LF.Strings["zh-tw"] = {
+@@ -1031,7 +1074,8 @@ define([], function () {
+             "notFound": "無法使用的字型：{0}。",
+             "reopen": "請重新開啟文件以套用這些字型。",
+             "reload": "立即重新載入",
+-            "badge": "在此電腦上"
++            "badge": "在此電腦上",
++            "compatible": "與 {0} 相容"
+     };
+ 
+     // Editor language -> one of the string tables
+diff --git a/apps/common/main/resources/less/combobox.less b/apps/common/main/resources/less/combobox.less
+index 854944c2..377c1390 100644
+--- a/apps/common/main/resources/less/combobox.less
++++ b/apps/common/main/resources/less/combobox.less
+@@ -242,6 +242,28 @@
+         .rtl & {
+             margin: 0 -10px 0 0;
+         }
++
++        .font-tile {
++            display: block;
++            position: relative;
++            direction: ltr;
++        }
++
++        .font-hint {
++            position: absolute;
++            top: 0;
++            right: 0;
++            padding-left: 6px;
++            line-height: 28px;
++            overflow: hidden;
++            text-overflow: ellipsis;
++            opacity: 0.6;
++        }
++    }
++
++    // room for the hint behind the longest name, the toolbars set a smaller width inline
++    &.fonts .dropdown-menu {
++        min-width: 390px !important;
+     }
+ 
+     .dropdown-menu.menu-absolute {
+diff --git a/test/unit-tests/local-font-selection.test.cjs b/test/unit-tests/local-font-selection.test.cjs
+index 1ad58775..a9945715 100644
+--- a/test/unit-tests/local-font-selection.test.cjs
++++ b/test/unit-tests/local-font-selection.test.cjs
+@@ -106,3 +106,11 @@ test('every editor font-selection entry point uses the local load gate', () => {
+     ]) assert.match(fs.readFileSync(path.join(root, file), 'utf8'),
+         /ElixirLocalFonts\.loadForSelection/, file);
+ });
++
++test('a typed name finds the font that replaces it', () => {
++    const core = loadCore().local;
++    assert.deepEqual(['Cali', 'aptos', 'Arial', 'Arial N', 'Times New', 'Carl', ''].map(name => core.compatibleWith(name)),
++        ['Carlito', 'Intos', 'Liberation Sans', 'Liberation Sans Narrow', 'Liberation Serif', null, null]);
++    assert.equal(core.compatibleWith('Cali', true), null);
++    assert.equal(core.compatibleWith('calibri', true), 'Carlito');
++});

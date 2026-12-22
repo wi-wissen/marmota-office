@@ -29,6 +29,18 @@ checkout() { # name: a clean tree at the pinned commit with our patches applied
   done
 }
 
+intos() { # the fonts for documents set in Aptos, see fonts.py
+  local list="$ROOT/scripts/intos.sha256" commit sum file host; commit="$(pin intos/commit)"
+  mkdir -p "$WORK/intos/fonts"
+  if ! (cd "$WORK/intos" && grep -v '^#' "$list" | sha256sum -c --status 2>/dev/null); then
+    while read -r sum file; do
+      case "$file" in fonts/*) host=https://media.githubusercontent.com/media ;; *) host=https://raw.githubusercontent.com ;; esac
+      curl -fsSL --retry 4 -o "$WORK/intos/$file" "$host/muglug/intos/$commit/$file"
+    done < <(grep -v '^#' "$list")
+    (cd "$WORK/intos" && grep -v '^#' "$list" | sha256sum -c --quiet --strict) || { echo "Intos checksum mismatch" >&2; exit 1; }
+  fi
+}
+
 prepare() {
   mkdir -p "$WORK"
   echo "== sources"
@@ -39,6 +51,7 @@ prepare() {
     curl -fsSL --retry 4 -o "$image" "$(pin release/url)"
     echo "$(pin release/sha256)  $image" | sha256sum -c --status || { echo "Release checksum mismatch" >&2; exit 1; }
   fi
+  intos
   rm -rf "$WORK/release" && mkdir "$WORK/release"
   chmod +x "$image"
   (cd "$WORK/release" && "$image" --appimage-extract 'resources/*' >/dev/null)
@@ -59,6 +72,7 @@ prepare() {
   cp -R "$WORK/product/desktop/." "$WORK/app/"
   rm -rf "$WORK/app/node_modules" "$WORK/app/dist"
   cp -R "$official/assets" "$WORK/app/assets"
+  python3 "$ROOT/scripts/fonts.py" "$WORK/app/assets" "$WORK/intos"
   python3 "$ROOT/scripts/brand.py" app "$WORK/app" "$WORK/out/web-apps" "$ROOT"
   echo "Ready: $WORK/app"
 }

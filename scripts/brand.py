@@ -6,6 +6,7 @@ brand.py theme <theme folder>                   before the interface is built
 brand.py app <app folder> <built web-apps> <repository>   assembles the packaged app
 """
 import hashlib, json, pathlib, re, shutil, subprocess, sys
+import appicons
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NAME, SLUG = 'Marmota Office', 'marmota-office'
@@ -73,6 +74,21 @@ DESKTOP = ('main.cjs', 'menu.cjs', 'decisions.cjs', 'external.cjs', 'display-lan
            'capture.cjs', 'open-diagnostics.cjs', 'save-diagnostics.cjs', 'file-locks.cjs')
 
 
+def associations(folder):
+    """File types on Windows. Templates get their own icon; the name is the class in the registry."""
+    kinds = (('documents', 'Text Document', 'docx doc docm odt rtf'), ('documents-template', 'Text Template', 'dotx'),
+             ('spreadsheets', 'Spreadsheet', 'xlsx xls xlsm ods csv'), ('spreadsheets-template', 'Spreadsheet Template', 'xltx'),
+             ('presentations', 'Presentation', 'pptx ppt ppsx odp'), ('presentations-template', 'Presentation Template', 'potx'),
+             ('pdf', 'PDF Document', 'pdf'), ('text', 'Plain Text', 'txt md markdown'))
+    icons = folder / 'build/files'
+    icons.mkdir(parents=True, exist_ok=True)
+    for kind, _, _ in kinds: shutil.copy(ROOT / 'icons/files/windows' / (kind + '.ico'), icons)
+    before = {e for a in json.loads((folder / 'package.json').read_text('utf8'))['build']['fileAssociations'] for e in a['ext']}
+    assert before == {e for _, _, ext in kinds for e in ext.split()}, 'file types changed upstream'
+    return [{'ext': ext.split(), 'name': NAME + ' ' + name, 'description': NAME + ' ' + name, 'role': 'Editor', 'icon': 'build/files/' + kind}
+            for kind, name, ext in kinds]
+
+
 def app(folder, built, repo):
     for name in DESKTOP: edit(folder / name, rename)
     edit(folder / 'main.cjs', lambda s: s.replace('org.elixiroffice.desktop', APP_ID))
@@ -89,9 +105,10 @@ def app(folder, built, repo):
     b.update(appId=APP_ID, productName=NAME, artifactName='Marmota-Office-${version}-${os}-${arch}.${ext}',
              buildNumber=str(version['build']), buildVersion='%s.%d' % (version['version'], version['build']))
     b['linux'].update(executableName=SLUG, maintainer='Marmota Office contributors', extraFiles=[{'from': 'linux-files', 'to': '.'}])
+    b['extraResources'].append({'from': 'apps', 'to': 'apps'})
     b['mac'].update(bundleShortVersion=version['version'], bundleVersion=str(version['build']))
     b.pop('appImage', None)
-    for a in b['fileAssociations']: a['name'] = a['name'].replace('ElixirOffice', NAME)
+    b['fileAssociations'] = associations(folder)
     b['nsis'].update(oneClick=True, perMachine=False, artifactName='Marmota-Office-${version}-Setup.${ext}')
     b['nsis'].pop('allowToChangeInstallationDirectory', None)
     (folder / 'package.json').write_text(json.dumps(pkg, indent=2, ensure_ascii=False) + '\n', 'utf8')
@@ -105,6 +122,7 @@ def app(folder, built, repo):
         [version['version'], 'final', version['build'], head, upstream['web-apps']['commit']])], capture_output=True, text=True, check=True).stdout
     (folder / 'build-info.json').write_text(json.dumps(json.loads(identity), indent=2) + '\n')
     shutil.copy(repo / 'icons/app/suite-512.png', folder / 'icon.png')
+    appicons.write(repo / 'icons/app', folder / 'apps')
 
     assets = folder / 'assets'
     manifest_path = assets / 'desktop-manifest.json'
@@ -124,6 +142,10 @@ def app(folder, built, repo):
     for file in [*(assets / 'web-apps').rglob('locale/*.json'), *(assets / 'desktop-home').rglob('*.json'), *(assets / 'desktop-home').rglob('*.js')]:
         edit(file, rename)
     for file in assets.glob('sdkjs/*/sdk-all*.js'): scrollbars(file)
+    for system in ('gnome', 'windows'):  # the lists of recent files
+        target = assets / 'desktop-home/files' / system
+        target.mkdir(parents=True, exist_ok=True)
+        for icon in (repo / 'icons/files' / system).glob('*-24.svg'): shutil.copy(icon, target)
     files = {}
     for file in sorted(assets.rglob('*')):
         if file.is_file() and file != manifest_path:

@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:13:26 +0000
+Subject: [PATCH] fix(fonts): list fonts that the preview picture does not
+ contain
+
+Intos is added to the fonts of the release, whose pictures of font names stay as they are.
+Such a name is written like the fonts of the computer, without the mark.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ apps/common/main/lib/component/ComboBoxFonts.js     | 13 ++++++++++---
+ .../common/main/lib/elixir-localfonts/Controller.js |  2 +-
+ 2 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/apps/common/main/lib/component/ComboBoxFonts.js b/apps/common/main/lib/component/ComboBoxFonts.js
+index 09a53d3d..38b0e2e1 100644
+--- a/apps/common/main/lib/component/ComboBoxFonts.js
++++ b/apps/common/main/lib/component/ComboBoxFonts.js
+@@ -221,6 +221,13 @@ define([
+                 //console.log(t2 - t1);
+             };
+ 
++            // fonts that were added to the list after the sprite was drawn have no cell in it
++            this.hasImage = function(index) {
++                if (this.supportBinaryFormat && !this.data && !this.offsets)
++                    this.openBinary(this.binaryFormat);
++                return !this.supportBinaryFormat || index < this.count;
++            };
++
+             this.getImage = function(index, canvas, ctx) {
+ 
+                 //var t1 = performance.now();
+@@ -539,9 +546,9 @@ define([
+                 }
+ 
+                 var lf = window.Common.ElixirLocalFonts;
+-                if (lf && lf.isLocal && lf.isLocal(opts.name))   // font of this computer: no sprite cell, see elixir-localfonts
+-                    return lf.thumbnail(opts.name, this.spriteThumbs.width, this.spriteThumbs.heightOne, iconWidth, iconHeight).toDataURL();
+                 var index = Math.floor(opts.imgidx/spriteCols);
++                if (lf && lf.isLocal && (lf.isLocal(opts.name) || !this.spriteThumbs.hasImage(index)))   // font of this computer: no sprite cell, see elixir-localfonts
++                    return lf.thumbnail(opts.name, this.spriteThumbs.width, this.spriteThumbs.heightOne, iconWidth, iconHeight).toDataURL();
+                 return this.spriteThumbs.getImage(index, thumbCanvas, thumbContext).toDataURL();
+             },
+ 
+@@ -818,7 +825,7 @@ define([
+                         if (null === me.tiles[j]) {
+                             index = Math.floor(me.store.at(j).get('imgidx')/spriteCols);
+                             var lf = window.Common.ElixirLocalFonts, fname = me.store.at(j).get('name'),
+-                                fontImage = (lf && lf.isLocal && lf.isLocal(fname))   // font of this computer: see elixir-localfonts
++                                fontImage = (lf && lf.isLocal && (lf.isLocal(fname) || !me.spriteThumbs.hasImage(index)))   // font of this computer: see elixir-localfonts
+                                     ? lf.thumbnail(fname, me.spriteThumbs.width, me.spriteThumbs.heightOne, iconWidth, iconHeight)
+                                     : me.spriteThumbs.getImage(index);
+ 
+diff --git a/apps/common/main/lib/elixir-localfonts/Controller.js b/apps/common/main/lib/elixir-localfonts/Controller.js
+index f21a1e53..9377ddc1 100644
+--- a/apps/common/main/lib/elixir-localfonts/Controller.js
++++ b/apps/common/main/lib/elixir-localfonts/Controller.js
+@@ -196,7 +196,7 @@ define([
+             var c = document.createElement('canvas');
+             c.width = w; c.height = h;
+             c.style.width = cssW + 'px'; c.style.height = cssH + 'px';
+-            var ctx = c.getContext('2d'), badge = LF.t('badge');
++            var ctx = c.getContext('2d'), badge = LF.isLocal(name) ? LF.t('badge') : '';
+             ctx.textBaseline = 'middle';
+             ctx.font = Math.round(h * 0.36) + 'px sans-serif';
+             var bw = Math.min(ctx.measureText(badge).width, w * 0.4);

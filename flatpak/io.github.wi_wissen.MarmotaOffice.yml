@@ -1,0 +1,130 @@
+id: io.github.wi_wissen.MarmotaOffice
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+# Electron app: the base app ships zypak, which puts Chromium's sandbox on top of the Flatpak sandbox.
+base: org.electronjs.Electron2.BaseApp
+base-version: "26.08"
+command: marmota-office
+separate-locales: false
+build-options:
+  no-debuginfo: true
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Audio and video in presentations.
+  - --socket=pulseaudio
+  # Printing.
+  - --socket=cups
+  # Files opened from the file manager or a file dialog arrive through the portal wherever they are.
+  # The two usual folders let the app also reopen recent files, replace a file safely while saving
+  # and see that a colleague has it open (lock file beside the document).
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  # A leaked ELECTRON_RUN_AS_NODE would start plain Node instead of the app.
+  - --unset-env=ELECTRON_RUN_AS_NODE
+  # No network: documents stay on the computer. Links open in the browser through the portal.
+modules:
+  - name: marmota-office
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 apply_extra.sh /app/bin/apply_extra
+      - install -Dm755 marmota-office-wrapper /app/bin/marmota-office
+      - install -Dm644 -t /app/share/applications io.github.wi_wissen.MarmotaOffice.desktop io.github.wi_wissen.MarmotaOffice.*.desktop
+      - install -Dm644 -t /app/share/metainfo io.github.wi_wissen.MarmotaOffice.metainfo.xml
+      - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.wi_wissen.MarmotaOffice.svg io.github.wi_wissen.MarmotaOffice.[DSP]*.svg
+      - install -Dm644 io.github.wi_wissen.MarmotaOffice.mime.xml /app/share/mime/packages/io.github.wi_wissen.MarmotaOffice.xml
+      # File icons: own small drawings for 16, 24 and 32 pixels, the large one for the rest.
+      - |
+        for icon in io.github.wi_wissen.MarmotaOffice.file-*.svg; do
+          name="${icon%.svg}"
+          case "$name" in
+            *-16|*-24|*-32) size="${name##*-}"; install -Dm644 "$icon" "/app/share/icons/hicolor/${size}x${size}/mimetypes/${name%-*}.svg" ;;
+            *) for size in 48x48 128x128 scalable; do install -Dm644 "$icon" "/app/share/icons/hicolor/$size/mimetypes/$icon"; done ;;
+          esac
+        done
+    sources:
+      # BEGIN MANAGED EXTRA-DATA
+      - type: extra-data
+        filename: marmota-office.tar.gz
+        only-arches:
+          - x86_64
+        url: https://github.com/wi-wissen/marmota-office/releases/download/v0.1.0/Marmota-Office-0.1.0-linux-x64.tar.gz
+        # placeholder until the first release, see scripts/flatpark.sh
+        sha256: 0000000000000000000000000000000000000000000000000000000000000000
+        size: 1
+      # END MANAGED EXTRA-DATA
+      - type: file
+        path: apply_extra.sh
+      - type: file
+        path: marmota-office-wrapper
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.metainfo.xml
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.desktop
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.Documents.desktop
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.Spreadsheets.desktop
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.Presentations.desktop
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.Documents.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.Spreadsheets.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.Presentations.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.mime.xml
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-documents.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-documents-16.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-documents-24.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-documents-32.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-documents-template.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-documents-template-16.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-documents-template-24.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-documents-template-32.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-16.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-24.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-32.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-template.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-template-16.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-template-24.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-template-32.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-presentations.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-presentations-16.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-presentations-24.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-presentations-32.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-presentations-template.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-presentations-template-16.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-presentations-template-24.svg
+      - type: file
+        path: io.github.wi_wissen.MarmotaOffice.file-presentations-template-32.svg
