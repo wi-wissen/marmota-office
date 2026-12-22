@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:04:13 +0000
+Subject: [PATCH] feat(desktop): say so when a file brings macros, which never
+ run here
+
+---
+ desktop/container-check.cjs             |  2 +-
+ desktop/macros.cjs                      | 18 ++++++++++++++++++
+ desktop/main.cjs                        |  3 ++-
+ desktop/renderer.js                     |  4 ++--
+ tests/desktop/macros.test.cjs           | 23 +++++++++++++++++++++++
+ tests/desktop/temp-save-wiring.test.cjs |  2 +-
+ 6 files changed, 47 insertions(+), 5 deletions(-)
+ create mode 100644 desktop/macros.cjs
+ create mode 100644 tests/desktop/macros.test.cjs
+
+diff --git a/desktop/container-check.cjs b/desktop/container-check.cjs
+index 120dd71..f21ff2f 100644
+--- a/desktop/container-check.cjs
++++ b/desktop/container-check.cjs
+@@ -53,4 +53,4 @@ function check(bytes,sourceFormat){
+   // doc/xls/ppt/rtf are often HTML, RTF or text under another extension and Office
+   // opens them: no check. txt/csv/md/markdown/pdf: no check here either.
+ }
+-module.exports={check};
++module.exports={check,zipEntries};
+diff --git a/desktop/macros.cjs b/desktop/macros.cjs
+new file mode 100644
+index 0000000..ec234c4
+--- /dev/null
++++ b/desktop/macros.cjs
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++// Macros never run here. A document that brings some says so when it opens, instead of leaving people to wonder.
++const {zipEntries}=require('./container-check.cjs');
++const LEGACY=Buffer.from('_VBA_PROJECT','utf16le'); // name of the macro storage in .doc and .xls
++function present(bytes){
++ const input=Buffer.from(bytes.buffer||bytes,bytes.byteOffset||0,bytes.length);
++ if(input.length>8&&input.readUInt32BE(0)===0xd0cf11e0)return input.includes(LEGACY);
++ const entries=zipEntries(input);
++ return Array.isArray(entries)&&entries.some(name=>/(^|\/)(vbaProject|jsaProject)\.bin$/i.test(name));
++}
++const texts={
++ en:['This file contains macros. They do not run here.','You are working on a copy without them; the original stays unchanged.'],
++ de:['Diese Datei enthält Makros. Sie werden hier nicht ausgeführt.','Sie arbeiten in einer Kopie ohne Makros, das Original bleibt unverändert.'],
++ fr:['Ce fichier contient des macros. Elles ne sont pas exécutées ici.','Vous travaillez sur une copie sans macros, l’original reste inchangé.']
++};
++const notice=(language,copy)=>{const text=texts[String(language||'').toLowerCase().split(/[-_]/)[0]]||texts.en;return copy?text.join(' '):text[0];};
++module.exports={present,notice};
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 29738dd..b225030 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -845,13 +845,14 @@ async function select(filename,prepared,{readOnly=false}={}) {
+   const sourceExtension=files.extension(opened.target),sourceFormat=sourceExtension==='markdown'?'md':sourceExtension,format=require('./formats.cjs').canonical[sourceFormat]||sourceFormat;
+   try{require('./container-check.cjs').check(bytes,sourceFormat)}
+   catch(error){await safety.log('file-error');throw Error(require('./errors.js').openMessage(error,languageInfo?.strings,process.platform));}
++  const macros=require('./macros.cjs'),macroNotice=macros.present(bytes)?macros.notice(languageInfo?.language,format!==sourceFormat):'';
+   documentState().artifacts.clear();clearDestination();
+   documentState().current={...metadata,sourceTarget:opened.target,token:crypto.randomUUID(),name:path.basename(opened.target),format,sourceFormat,temporary:tempLocation.isTemporaryPath(opened.target),readOnly:readOnly===true};
+   documentState().current.protected=password.encrypted(bytes,sourceFormat);documentState().current.recoveryLocked=documentState().current.protected;
+   if(format!==sourceFormat){documentState().current.target=null;documentState().current.name=path.basename(opened.target).replace(/\.[^.]+$/,'.'+format)}
+   documentState().dirty=false;title();
+   rememberOpen(opened.target);
+-  return {token:documentState().current.token,name:documentState().current.name,bytes:new Uint8Array(bytes),format:documentState().current.format,sourceFormat,temporary:documentState().current.temporary,readOnly:documentState().current.readOnly,runtime:conversionRuntime};
++  return {token:documentState().current.token,name:documentState().current.name,bytes:new Uint8Array(bytes),format:documentState().current.format,sourceFormat,temporary:documentState().current.temporary,readOnly:documentState().current.readOnly,macroNotice,runtime:conversionRuntime};
+ }
+ let homeFontDiscovery,homeFontGeneration;
+ let openFontTimer;
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index ae3145e..65e8edd 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -375,9 +375,9 @@ async function open(selected) {
+           window.EODrawShortcut?.mount(frame,kind,()=>window.EOLocalSession===session&&!file.readOnly&&!main.api.isViewMode&&
+             !opening&&!closeCheck&&!operationBusy&&!choosingSaveAs&&!document.querySelector('dialog[open]'));
+         }
+-        status(kind==='pdf'&&!controller.canSave()?controller.readOnlyMessage():file.readOnly?t('readOnlySave'):'');
++        status(kind==='pdf'&&!controller.canSave()?controller.readOnlyMessage():[file.readOnly?t('readOnlySave'):'',file.macroNotice].filter(Boolean).join(' '));
+         if(file.temporary){
+-        status(t('temporaryLocation'));
++        status([file.macroNotice,t('temporaryLocation')].filter(Boolean).join(' '));
+         const saveAsButton=document.createElement('button');
+         saveAsButton.type='button';saveAsButton.textContent=t('saveAs');
+         saveAsButton.addEventListener('click',()=>save(true));
+diff --git a/tests/desktop/macros.test.cjs b/tests/desktop/macros.test.cjs
+new file mode 100644
+index 0000000..4347211
+--- /dev/null
++++ b/tests/desktop/macros.test.cjs
+@@ -0,0 +1,23 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
++const {present,notice}=require('../../desktop/macros.cjs'),root=path.join(__dirname,'..','..');
++// The central directory is enough: one entry with the given name.
++function zip(name){
++ const entry=Buffer.alloc(46);entry.writeUInt32LE(0x02014b50,0);entry.writeUInt16LE(name.length,28);
++ const end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(1,10);end.writeUInt32LE(0,16);
++ return Buffer.concat([entry,Buffer.from(name),end]);
++}
++const cfb=text=>Buffer.concat([Buffer.from([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1]),Buffer.alloc(504),Buffer.from(text,'utf16le')]);
++test('macros are found in new and old files, and only there',()=>{
++ for(const name of ['xl/vbaProject.bin','word/vbaProject.bin','word/jsaProject.bin'])assert.equal(present(zip(name)),true,name);
++ assert.equal(present(new Uint8Array(zip('xl/vbaProject.bin'))),true);
++ assert.equal(present(zip('xl/workbook.xml')),false);
++ assert.equal(present(cfb('_VBA_PROJECT_CUR')),true);assert.equal(present(cfb('Workbook')),false);
++ assert.equal(present(fs.readFileSync(path.join(root,'tests/fixtures/xlsx/c04-blank-ish.xlsx'))),false);
++ for(const bytes of [Buffer.alloc(0),Buffer.from('a;b'),Buffer.alloc(30)])assert.equal(present(bytes),false);
++});
++test('the notice speaks the language of the program and names the copy only when there is one',()=>{
++ assert.match(notice('de',true),/Makros.*Kopie/);assert.doesNotMatch(notice('de-DE',false),/Kopie/);
++ assert.match(notice('fr',true),/macros/);assert.equal(notice('ja',false),notice('en',false));
++});
+diff --git a/tests/desktop/temp-save-wiring.test.cjs b/tests/desktop/temp-save-wiring.test.cjs
+index 41109d1..736a48a 100644
+--- a/tests/desktop/temp-save-wiring.test.cjs
++++ b/tests/desktop/temp-save-wiring.test.cjs
+@@ -5,7 +5,7 @@ const read=name=>fs.readFileSync(path.resolve(__dirname,'../../desktop',name),'u
+ test('temporary save notice is wired without an undeclared renderer file',()=>{
+  const renderer=read('renderer.js');
+  assert.doesNotMatch(renderer,/file\?\.temporary/);
+- assert.match(renderer,/status\(t\('temporaryLocation'\)\)/);
++ assert.match(renderer,/status\(\[file\.macroNotice,t\('temporaryLocation'\)\]/);
+  assert.match(renderer,/saveAsButton\.addEventListener\('click',\(\)=>save\(true\)\)/);
+  const main=read('main.cjs');
+  assert.match(main,/documentState\(\)\.current\.temporary/);

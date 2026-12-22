@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:10:34 +0000
+Subject: [PATCH] feat(ai): keep the key of an AI service through the secret
+ portal in a Flatpak
+
+---
+ desktop/main.cjs               | 12 +++++-------
+ desktop/secrets.cjs            | 21 +++++++++++++++++++++
+ tests/desktop/secrets.test.cjs | 14 ++++++++++++++
+ 3 files changed, 40 insertions(+), 7 deletions(-)
+ create mode 100644 desktop/secrets.cjs
+ create mode 100644 tests/desktop/secrets.test.cjs
+
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 98d9afb..60e9b6b 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -21,6 +21,7 @@ const graphicsState=require('./graphics.cjs').decide({argv:process.argv,env:proc
+ if(graphicsState.disabled)app.disableHardwareAcceleration();
+ app.commandLine.appendSwitch('disable-background-networking');
+ app.commandLine.appendSwitch('disable-component-update');
++const secrets=require('./secrets.cjs');if(secrets.inFlatpak())app.commandLine.appendSwitch('enable-features',secrets.portalFeature);
+ // The editors check spelling with the dictionaries of the app; Chromium would load its own from Google at every start.
+ app.on('session-created',created=>{created.setSpellCheckerLanguages?.([]);created.setSpellCheckerEnabled?.(false);});
+ // Linux Read Aloud: Chromium needs the switch and a running speech-dispatcher before its first voice request.
+@@ -1393,7 +1394,7 @@ async function start() {
+   handle('recovery-restore',id=>operation(()=>restoreRecovery(id)));
+   const ai=require('./ai.cjs'),aiJobs=()=>documentState().aiJobs;
+   const cancelAllAI=()=>{for(const owner of registry.windows())for(const document of registry.documents(owner.id))for(const job of document.state.aiJobs.values())job.abort();};
+-  const publicAI=()=>{if(!settings.ai)return {};const {encryptedKey,...value}=settings.ai;return {...value,hasKey:!!encryptedKey}};
++  const publicAI=()=>{if(!settings.ai)return {};const {encryptedKey,keyStore,...value}=settings.ai;return {...value,hasKey:!!encryptedKey}};
+   handle('ai-settings',()=>captureOptions?{}:publicAI());
+   handle('ai-configure',value=>operation(async()=>{
+     if(captureOptions)throw Error('Capture mode cannot configure AI');
+@@ -1402,18 +1403,15 @@ async function start() {
+     const selected=ai.endpoint(config.endpoint);
+     const result=await dialog.showMessageBox(documentWindow(),{type:'question',message:t('aiConsent'),detail:config.endpoint+'\n\n'+t(selected.local?'aiLocal':'aiRemote')+(selected.insecure?'\n\n'+t('aiPrivateHttp'):''),buttons:decisions.buttons([t('cancel'),t('allow')]),normalizeAccessKeys:true,defaultId:0,cancelId:0});
+     if(result.response!==1)return false;
+-    if(value.apiKey){
+-      const storage=require('electron').safeStorage;
+-      if(!storage.isEncryptionAvailable()||storage.getSelectedStorageBackend?.()==='basic_text')throw Error('Encrypted AI key storage unavailable');
+-      config.encryptedKey=storage.encryptString(value.apiKey).toString('base64');
+-    }else if(config.endpoint===settings.ai?.endpoint)config.encryptedKey=settings.ai.encryptedKey;
++    if(value.apiKey)Object.assign(config,await secrets.encrypt(require('electron').safeStorage,value.apiKey));
++    else if(config.endpoint===settings.ai?.endpoint){config.encryptedKey=settings.ai.encryptedKey;if(settings.ai.keyStore)config.keyStore=settings.ai.keyStore;}
+     cancelAllAI();settings.ai=config;await persist();return publicAI();
+   }));
+   handle('ai-request',async(id,body)=>{
+     if(captureOptions||!settings.ai?.consented||typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)||aiJobs().size>=2||aiJobs().has(id))throw Error('AI request unavailable');
+     const abort=new AbortController(),config={...settings.ai},jobs=aiJobs();jobs.set(id,abort);
+     try{
+-      const key=config.encryptedKey?require('electron').safeStorage.decryptString(Buffer.from(config.encryptedKey,'base64')):'';
++      const key=await secrets.decrypt(require('electron').safeStorage,config);
+       return await ai.request(config,body,key,abort.signal);
+     }finally{jobs.delete(id)}
+   });
+diff --git a/desktop/secrets.cjs b/desktop/secrets.cjs
+new file mode 100644
+index 0000000..4c29627
+--- /dev/null
++++ b/desktop/secrets.cjs
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++// Encrypts the access key of an AI service with the key store of the system. In a Flatpak the app cannot reach the
++// keyring itself; there the secret portal gives it a key of its own, without access to anybody else's passwords.
++const PORTAL='v12',portalFeature='SecretPortalKeyProviderUseForEncryption';
++const inFlatpak=(env=process.env)=>process.platform==='linux'&&!!env.FLATPAK_ID;
++async function encrypt(storage,text){
++ if(storage.isEncryptionAvailable()&&storage.getSelectedStorageBackend?.()!=='basic_text')return {encryptedKey:storage.encryptString(text).toString('base64')};
++ if(inFlatpak()&&storage.encryptStringAsync&&await storage.isAsyncEncryptionAvailable()){
++  const bytes=await storage.encryptStringAsync(text);
++  // Without a portal Chromium falls back to a fixed key, which would be no protection.
++  if(bytes.subarray(0,3).toString('latin1')===PORTAL)return {encryptedKey:bytes.toString('base64'),keyStore:'portal'};
++ }
++ throw Error('Encrypted AI key storage unavailable');
++}
++async function decrypt(storage,{encryptedKey,keyStore}){
++ if(!encryptedKey)return '';
++ const bytes=Buffer.from(encryptedKey,'base64');
++ return keyStore==='portal'?(await storage.decryptStringAsync(bytes)).result:storage.decryptString(bytes);
++}
++module.exports={encrypt,decrypt,inFlatpak,portalFeature};
+diff --git a/tests/desktop/secrets.test.cjs b/tests/desktop/secrets.test.cjs
+new file mode 100644
+index 0000000..ad8e59f
+--- /dev/null
++++ b/tests/desktop/secrets.test.cjs
+@@ -0,0 +1,14 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),secrets=require('../../desktop/secrets.cjs');
++const storage=(prefix,sync=false,backend='gnome_libsecret')=>({isEncryptionAvailable:()=>sync,getSelectedStorageBackend:()=>backend,isAsyncEncryptionAvailable:async()=>true,
++ encryptString:text=>Buffer.from('v11'+text),decryptString:bytes=>bytes.toString().slice(3),encryptStringAsync:async text=>Buffer.from(prefix+text),decryptStringAsync:async bytes=>({result:bytes.toString().slice(3)})});
++const flatpak=async(id,run)=>{const old=process.env.FLATPAK_ID;if(id)process.env.FLATPAK_ID=id;else delete process.env.FLATPAK_ID;try{return await run()}finally{if(old===undefined)delete process.env.FLATPAK_ID;else process.env.FLATPAK_ID=old}};
++test('the keyring of the system comes first',async()=>{const s=storage('v12',true),kept=await secrets.encrypt(s,'k');assert.equal(kept.keyStore,undefined);assert.equal(await secrets.decrypt(s,kept),'k')});
++test('a Flatpak uses the secret portal',{skip:process.platform!=='linux'},()=>flatpak('a.b.c',async()=>{const s=storage('v12'),kept=await secrets.encrypt(s,'k');assert.equal(kept.keyStore,'portal');assert.equal(await secrets.decrypt(s,kept),'k')}));
++test('a key is never stored without protection',async()=>{
++ await flatpak('a.b.c',()=>assert.rejects(secrets.encrypt(storage('v10'),'k')));
++ await flatpak('',()=>assert.rejects(secrets.encrypt(storage('v12'),'k')));
++ await flatpak('',()=>assert.rejects(secrets.encrypt(storage('v12',true,'basic_text'),'k')));
++});
++test('no key, nothing to decrypt',async()=>assert.equal(await secrets.decrypt(null,{}),''));

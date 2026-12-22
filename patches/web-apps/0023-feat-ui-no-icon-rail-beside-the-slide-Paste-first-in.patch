@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:16:28 +0000
+Subject: [PATCH] feat(ui): no icon rail beside the slide, Paste first in the
+ clipboard group
+
+---
+ apps/presentationeditor/main/app/controller/RightMenu.js    | 1 +
+ apps/presentationeditor/main/app/elixir-slide/Controller.js | 2 +-
+ apps/presentationeditor/main/app/elixir-slide/Ribbon.js     | 2 +-
+ 3 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/apps/presentationeditor/main/app/controller/RightMenu.js b/apps/presentationeditor/main/app/controller/RightMenu.js
+index 0d32be08..cc024398 100644
+--- a/apps/presentationeditor/main/app/controller/RightMenu.js
++++ b/apps/presentationeditor/main/app/controller/RightMenu.js
+@@ -379,6 +379,7 @@ define([
+                 return;
+ 
+             if (settingsType !== Common.Utils.documentSettingsType.Paragraph) {
++                !this.rightmenu.$el.is(':visible') && this.tryToShowRightMenu();
+                 this.rightmenu.SetActivePane(settingsType, true);
+                 this._settings[settingsType].panel.ChangeSettings.call(this._settings[settingsType].panel, this._settings[settingsType].props);
+                 this.rightmenu.updateScroller();
+diff --git a/apps/presentationeditor/main/app/elixir-slide/Controller.js b/apps/presentationeditor/main/app/elixir-slide/Controller.js
+index cbad5b98..2cce12ee 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/Controller.js
++++ b/apps/presentationeditor/main/app/elixir-slide/Controller.js
+@@ -48,7 +48,7 @@ define([
+             if (this.fileMenu)
+                 this.backstage = new PE.Views.ElixirBackstage({ controller: this, menu: this.fileMenu });
+             this.titleBar = new PE.Views.ElixirTitleBar({ controller: this });
+-            ElixirSidePanels.prepare();
++            ElixirSidePanels.prepare('pe-hidden-rightmenu');
+         },
+ 
+         onAppReady: function (mode) {
+diff --git a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+index f0a191a3..55ffde63 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
++++ b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+@@ -425,7 +425,7 @@ define([
+             }
+             // the stock controller moves Paste into the Undo/Redo box of the static panel
+             var $paste = tb.$el.find('#slot-btn-paste'), $clip = tb.$el.find('.panel[data-tab=home] .group[data-group=clipboard]');
+-            $clip.length && !$paste.parent().is($clip) && $paste.appendTo($clip);
++            $clip.length && !$paste.parent().is($clip) && $paste.prependTo($clip);
+             tb.btnPaste && tb.btnPaste.$el && tb.btnPaste.$el.find('button').attr('data-hint-direction', 'bottom');
+             tb.$el.find('.panel.static > .group').each(function () {
+                 var $g = $(this);

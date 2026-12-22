@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:02:46 +0000
+Subject: [PATCH] test(desktop): the first document may also be an empty one
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CCV1sTBnCtZkC5tab4moNR
+---
+ tests/desktop/open-errors.test.cjs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/tests/desktop/open-errors.test.cjs b/tests/desktop/open-errors.test.cjs
+index abfe973..20d20c9 100644
+--- a/tests/desktop/open-errors.test.cjs
++++ b/tests/desktop/open-errors.test.cjs
+@@ -106,9 +106,10 @@ test('all user-file entry points sanitize the shared read failure while keeping
+   }finally{fsp.open=open;await env.cleanup()}
+  }
+  const main=fs.readFileSync(path.join(product,'desktop/main.cjs'),'utf8');
++ assert(main.includes('function openItem(item,options){const format=kinds.blankFormat(item);return format?newBlank(format):openFile(item,options);}'));
+  for(const name of ['initial','open','drop','saved-open','recent']){
+   const a=main.indexOf("handle('"+name+"',"),b=main.indexOf("\n  handle(",a+1);
+-  assert(main.slice(a,b<0?undefined:b).includes('openFile('),name+' must share coordinated open');
++  assert(main.slice(a,b<0?undefined:b).includes(name==='initial'?'openItem(':'openFile('),name+' must share coordinated open');
+  }
+ });
+ test('existing safety log records bounded allowlisted filesystem codes, never arbitrary error text',async()=>{

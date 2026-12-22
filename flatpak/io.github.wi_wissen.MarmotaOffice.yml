@@ -18,6 +18,9 @@ finish-args:
   - --socket=pulseaudio
   # Printing.
   - --socket=cups
+  # Only for what the user sets up or asks for: an AI service with their own access, looking for a new
+  # version. The app contacts nobody by itself; the editors cannot load anything from the network.
+  - --share=network
   # Files opened from the file manager or a file dialog arrive through the portal wherever they are.
   # The two usual folders let the app also reopen recent files, replace a file safely while saving
   # and see that a colleague has it open (lock file beside the document).
@@ -25,13 +28,13 @@ finish-args:
   - --filesystem=xdg-download
   # A leaked ELECTRON_RUN_AS_NODE would start plain Node instead of the app.
   - --unset-env=ELECTRON_RUN_AS_NODE
-  # No network: documents stay on the computer. Links open in the browser through the portal.
 modules:
   - name: marmota-office
     buildsystem: simple
     build-commands:
       - install -Dm755 apply_extra.sh /app/bin/apply_extra
       - install -Dm755 marmota-office-wrapper /app/bin/marmota-office
+      - install -Dm644 fonts.conf /app/etc/fonts/marmota.conf
       - install -Dm644 -t /app/share/applications io.github.wi_wissen.MarmotaOffice.desktop io.github.wi_wissen.MarmotaOffice.*.desktop
       - install -Dm644 -t /app/share/metainfo io.github.wi_wissen.MarmotaOffice.metainfo.xml
       - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.wi_wissen.MarmotaOffice.svg io.github.wi_wissen.MarmotaOffice.[DSP]*.svg
@@ -60,6 +63,8 @@ modules:
         path: apply_extra.sh
       - type: file
         path: marmota-office-wrapper
+      - type: file
+        path: fonts.conf
       - type: file
         path: io.github.wi_wissen.MarmotaOffice.metainfo.xml
       - type: file

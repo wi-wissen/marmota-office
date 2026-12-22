@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:53:56 +0000
+Subject: [PATCH] feat(home): file type icons of the desktop in the list of
+ recent files
+
+Templates and plain text have their own; on Windows the Windows drawings.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CCV1sTBnCtZkC5tab4moNR
+---
+ desktop/home.css                    |  4 ----
+ desktop/home.js                     |  8 +++++++-
+ tests/desktop/home-content.test.cjs | 10 ++++++++--
+ tests/desktop/home-native.cjs       |  2 +-
+ 4 files changed, 16 insertions(+), 8 deletions(-)
+
+diff --git a/desktop/home.css b/desktop/home.css
+index c196f35..c2af38d 100644
+--- a/desktop/home.css
++++ b/desktop/home.css
+@@ -13,10 +13,6 @@
+ .tile-blank .thumb{border-inline-start:3px solid var(--eo-module-word)}
+ .tile-blank[data-new=xlsx] .thumb{border-inline-start-color:var(--eo-module-cell)}
+ .tile-blank[data-new=pptx] .thumb{border-inline-start-color:var(--eo-module-slide)}
+-.file-link .ic.t-word{color:var(--eo-module-word)}
+-.file-link .ic.t-cell{color:var(--eo-module-cell)}
+-.file-link .ic.t-slide{color:var(--eo-module-slide)}
+-.file-link .ic.t-pdf{color:var(--eo-module-pdf)}
+ .recent-remove{background:none;border:0;border-radius:4px;color:var(--text-2);cursor:pointer;font-size:16px;line-height:1;padding:4px 8px;opacity:0}
+ .files tr:hover .recent-remove,.recent-remove:focus-visible{opacity:1}
+ .recent-remove:hover{background:var(--hover);color:var(--text)}
+diff --git a/desktop/home.js b/desktop/home.js
+index dae1843..4032bb3 100644
+--- a/desktop/home.js
++++ b/desktop/home.js
+@@ -5,6 +5,12 @@
+ const base='/example/local-assets/desktop-home/';
+ function render(container,info,actions,view='home'){
+  const doc=container.ownerDocument,t=key=>info.strings[key],element=(tag,cls,text)=>{const el=doc.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el};
++ // the file type icons of the desktop, see icons/files of Marmota Office
++ const fileIcon=name=>{
++  const extension=String(name).split('.').pop().toLowerCase();
++  const kind=Object.entries({pdf:/^pdf$/,text:/^(txt|md|markdown)$/,spreadsheets:/^(xlsx|xls|ods|csv|xlsm)$/,'spreadsheets-template':/^xltx$/,presentations:/^(pptx|ppt|odp|ppsx)$/,'presentations-template':/^potx$/,'documents-template':/^dotx$/}).find(([,test])=>test.test(extension));
++  return base+'files/'+(/win/i.test(globalThis.navigator?.platform||'')?'windows':'gnome')+'/'+(kind?kind[0]:'documents')+'-24.svg';
++ };
+  const icon=name=>{const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg'),use=doc.createElementNS(svg.namespaceURI,'use');svg.setAttribute('class','ic');svg.setAttribute('aria-hidden','true');use.setAttribute('href',base+'icons.svg#i-'+name);svg.append(use);return svg};
+  const button=(label,fn,cls='btn')=>{const b=element('button',cls,label);b.type='button';b.onclick=fn;return b};
+  container.replaceChildren();container.classList.add('eo-desktop-page');window.EOHomeTheme?.bind(container);
+@@ -45,7 +51,7 @@ function render(container,info,actions,view='home'){
+  const tbody=element('tbody');
+  for(const item of info.recents){
+   const row=element('tr'),cell=element('td','c-name'),b=button('',()=>actions('recent',item.id),'file-link');
+-  const type=/\.pdf$/i.test(item.name)?'pdf':/\.(xlsx|xls|ods|csv|xltx|xlsm)$/i.test(item.name)?'cell':/\.(pptx|ppt|odp|potx|ppsx)$/i.test(item.name)?'slide':'word',symbol=icon(type);symbol.classList.add('t-'+type);
++  const symbol=element('img','ic');symbol.alt='';symbol.src=fileIcon(item.name);
+   const label=element('span'),name=element('span','file-name'),where=element('span','file-where');
+   name.append(element('bdi','',item.name));where.append(element('bdi','',item.folder));label.append(name,where);b.append(symbol,label);cell.append(b);row.append(cell);
+   const remove=button('×',()=>actions('recent-remove',item.id),'recent-remove');remove.setAttribute('title',t('removeRecent'));remove.setAttribute('aria-label',t('removeRecent'));
+diff --git a/tests/desktop/home-content.test.cjs b/tests/desktop/home-content.test.cjs
+index 56d8f22..1590baf 100644
+--- a/tests/desktop/home-content.test.cjs
++++ b/tests/desktop/home-content.test.cjs
+@@ -41,17 +41,23 @@ test('embedded Home/New/Open keep one shared content component with no second ra
+ });
+ test('Home retains localized previews, all blank families, recent type/folder/date and live actions',()=>{
+  const f=fixture({language:'fr',recents:[{id:'public-recent',name:'Public.xlsx',folder:'/public/example',modified:'2026-10-22T10:00:00Z'}]});
+- assert.equal(f.cls('thumb-image').length,4);assert(f.all(node=>node.tagName==='img').every(node=>node.src.includes('/templates/fr/')));
++ assert.equal(f.cls('thumb-image').length,4);assert(f.all(node=>node.tagName==='img'&&node.className!=='ic').every(node=>node.src.includes('/templates/fr/')));
+  for(const tile of f.cls('tile-blank'))tile.onclick();
+  assert.deepEqual(f.actions,[['new','docx'],['new','xlsx'],['new','pptx']]);
+  f.cls('tile-template')[0].onclick();f.cls('file-link')[0].onclick();
+  assert.deepEqual(f.actions.slice(-2),[['template','public-0'],['recent','public-recent']]);
+  assert.equal(f.cls('file-name')[0].textContent,'Public.xlsx');assert.equal(f.cls('file-where')[0].textContent,'/public/example');
+  assert.equal(f.cls('c-date')[0].textContent,new Intl.DateTimeFormat('fr',{dateStyle:'medium',timeStyle:'short'}).format(new Date('2026-10-22T10:00:00Z')));
+- assert(f.cls('t-cell').length);assert(f.all(node=>node.tagName==='button'&&node.textContent==='Parcourir').length);
++ assert(f.all(node=>node.tagName==='img').some(node=>node.src.endsWith('/spreadsheets-24.svg')));assert(f.all(node=>node.tagName==='button'&&node.textContent==='Parcourir').length);
+  f.all(node=>node.dataset.view==='open')[0].onclick();assert.equal(f.cls('tile-blank').length,0);
+  f.all(node=>node.dataset.view==='new')[0].onclick();assert.equal(f.cls('tile-blank').length,3);
+ });
++test('recent files carry the file type icon of the desktop, templates and text their own',()=>{
++ const names=['a.odt','b.DOTX','c.md','d.csv','e.xltx','f.ppsx','g.potx','h.pdf'];
++ const f=fixture({recents:names.map((name,index)=>({id:'r'+index,name,folder:'/x'}))});
++ assert.deepEqual(f.all(node=>node.tagName==='img'&&node.className==='ic').map(node=>node.src.match(/\/desktop-home\/files\/(?:gnome|windows)\/(.*)-24\.svg$/)[1]),
++  ['documents','documents-template','text','spreadsheets','spreadsheets-template','presentations','presentations-template','pdf']);
++});
+ test("recent list cells hold the date and the remove button, never a stringified element",()=>{
+  const f=fixture({recents:[{id:"r1",name:"A.docx",folder:"/x",modified:"2026-10-22T10:00:00Z"}]});
+  const row=f.all(node=>node.tagName==="tr"&&node.children.some(c=>c.className.includes("c-date")))[0];
+diff --git a/tests/desktop/home-native.cjs b/tests/desktop/home-native.cjs
+index 5147709..9575885 100644
+--- a/tests/desktop/home-native.cjs
++++ b/tests/desktop/home-native.cjs
+@@ -52,7 +52,7 @@ const wait=async fn=>{for(let i=0;i<1200;i++){const value=await fn();if(value)re
+   const row=page.locator('#home .file-link');assert.equal(await row.count(),1);
+   assert.equal(await row.locator('.file-name').innerText(),'public-recent.docx');
+   assert.equal(await row.locator('.file-where').innerText(),out);
+-  assert.equal(await row.locator('svg use').getAttribute('href'),'/example/local-assets/desktop-home/icons.svg#i-word');
++  assert.match(await row.locator('img').getAttribute('src'),/\/desktop-home\/files\/(?:gnome|windows)\/documents-24\.svg$/);
+   assert.notEqual((await page.locator('#home .c-date').innerText()).trim(),'—');
+   assert.equal(await page.locator('#home .rail-actions button').count(),3);
+   await page.screenshot({path:path.join(out,'home-recent-en-light.png')});pass('last File Close returns shared full Home with recent type/name/folder/date and application rail');

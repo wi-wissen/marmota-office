@@ -69,6 +69,15 @@ def scrollbars(file):
     file.write_text(text[:start] + block + text[end:], 'utf8', newline='')
 
 
+def spelling(file):
+    """The first compound words after the start are not marked as wrong any more. The clock of the spelling
+    engine began at 0, and Hunspell reads 0 as "time is up" while it takes a compound apart."""
+    old = '(Date.now()-_clock.start)*(1e6/1e3)|0'
+    text = file.read_text('utf8')
+    assert text.count(old) == 1, file
+    file.write_text(text.replace(old, '(Date.now()-_clock.start)*(1e6/1e3)+1|0'), 'utf8', newline='')
+
+
 DESKTOP = ('main.cjs', 'menu.cjs', 'decisions.cjs', 'external.cjs', 'display-language-strings.cjs', 'errors.js', 'office-alert.js',
            'tabs.js', 'tabs-host.cjs', 'index.html', 'tabs.html', 'tab-strings.json', 'build-identity.cjs', 'update-strings.cjs',
            'capture.cjs', 'open-diagnostics.cjs', 'save-diagnostics.cjs', 'file-locks.cjs')
@@ -109,7 +118,7 @@ def app(folder, built, repo):
     b['mac'].update(bundleShortVersion=version['version'], bundleVersion=str(version['build']))
     b.pop('appImage', None)
     b['fileAssociations'] = associations(folder)
-    b['nsis'].update(oneClick=True, perMachine=False, artifactName='Marmota-Office-${version}-Setup.${ext}')
+    b['nsis'].update(oneClick=False, perMachine=False, allowElevation=True, artifactName='Marmota-Office-${version}-Setup.${ext}')
     b['nsis'].pop('allowToChangeInstallationDirectory', None)
     (folder / 'package.json').write_text(json.dumps(pkg, indent=2, ensure_ascii=False) + '\n', 'utf8')
     lock = folder / 'package-lock.json'
@@ -127,13 +136,14 @@ def app(folder, built, repo):
     assets = folder / 'assets'
     manifest_path = assets / 'desktop-manifest.json'
     manifest = json.loads(manifest_path.read_text('utf8'))
-    packed = manifest['packed']['files']
+    # The help describes another product and an old version of it; without it the app is much smaller.
+    (assets / manifest.pop('packed')['archive']).unlink()
     skip = re.compile(r'(^|/)(visioeditor|monaco)/|_ie\.js$|/resources/help/|/desktop-manifest')
     changed = added = 0
     for source in sorted(built.rglob('*')):
         if not source.is_file(): continue
         name = 'web-apps/' + source.relative_to(built).as_posix()
-        if name in packed or skip.search(name): continue
+        if skip.search(name): continue
         target = assets / name
         if target.exists() and target.read_bytes() == source.read_bytes(): continue
         changed += target.exists(); added += not target.exists()
@@ -142,10 +152,12 @@ def app(folder, built, repo):
     for file in [*(assets / 'web-apps').rglob('locale/*.json'), *(assets / 'desktop-home').rglob('*.json'), *(assets / 'desktop-home').rglob('*.js')]:
         edit(file, rename)
     for file in assets.glob('sdkjs/*/sdk-all*.js'): scrollbars(file)
+    spelling(assets / 'sdkjs/common/spell/spell/spell.js')
     for system in ('gnome', 'windows'):  # the lists of recent files
         target = assets / 'desktop-home/files' / system
         target.mkdir(parents=True, exist_ok=True)
         for icon in (repo / 'icons/files' / system).glob('*-24.svg'): shutil.copy(icon, target)
+    shutil.copy(repo / 'icons/app/suite.svg', assets / 'desktop-home')  # the About window
     files = {}
     for file in sorted(assets.rglob('*')):
         if file.is_file() and file != manifest_path:

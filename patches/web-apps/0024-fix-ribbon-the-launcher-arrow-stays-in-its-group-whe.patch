@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:33:24 +0000
+Subject: [PATCH] fix(ribbon): the launcher arrow stays in its group when the
+ styles gallery is resized
+
+---
+ apps/common/main/lib/component/RibbonGroupLabels.js | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/apps/common/main/lib/component/RibbonGroupLabels.js b/apps/common/main/lib/component/RibbonGroupLabels.js
+index e94ac39f..9980b490 100644
+--- a/apps/common/main/lib/component/RibbonGroupLabels.js
++++ b/apps/common/main/lib/component/RibbonGroupLabels.js
+@@ -111,7 +111,9 @@ define([
+                     last = seg[seg.length - 1][0].getBoundingClientRect(),
+                     width = Math.round(rtl ? first.right - last.left : last.right - first.left);
+                 $owner.addClass('group-label-owner').toggleClass('has-launcher', !!(launcher && text)).attr('data-label', text);
+-                $owner[0].style.setProperty('--group-label-width', width + 'px');
++                // one group: always its own width, also when the styles gallery resizes it later
++                if (seg.length === 1) $owner[0].style.removeProperty('--group-label-width');
++                else $owner[0].style.setProperty('--group-label-width', width + 'px');
+                 var $btn = $owner.children('.group-launcher');
+                 if (launcher && text) {
+                     if (!$btn.length) {

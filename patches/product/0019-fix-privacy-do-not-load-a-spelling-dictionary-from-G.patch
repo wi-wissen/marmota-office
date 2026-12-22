@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:59:43 +0000
+Subject: [PATCH] fix(privacy): do not load a spelling dictionary from Google
+ at start
+
+The editors use the dictionaries of the app; Chromium's own spelling check is off now.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CCV1sTBnCtZkC5tab4moNR
+---
+ desktop/main.cjs                     | 2 ++
+ tests/desktop/kinds.test.cjs         | 6 ++++++
+ tests/desktop/module-colors.test.cjs | 7 +++----
+ 3 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index b225030..98d9afb 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -21,6 +21,8 @@ const graphicsState=require('./graphics.cjs').decide({argv:process.argv,env:proc
+ if(graphicsState.disabled)app.disableHardwareAcceleration();
+ app.commandLine.appendSwitch('disable-background-networking');
+ app.commandLine.appendSwitch('disable-component-update');
++// The editors check spelling with the dictionaries of the app; Chromium would load its own from Google at every start.
++app.on('session-created',created=>{created.setSpellCheckerLanguages?.([]);created.setSpellCheckerEnabled?.(false);});
+ // Linux Read Aloud: Chromium needs the switch and a running speech-dispatcher before its first voice request.
+ // Without the daemon installed, libspeechd autospawns it from a browser thread and the forked child crashes (#89): leave the switch off, Read Aloud then has no voices.
+ if(process.platform==='linux'&&require('./speech.cjs').daemonAvailable()){app.commandLine.appendSwitch('enable-speech-dispatcher');if(app.isPackaged)void require('./speech.cjs').ensureDaemon();}
+diff --git a/tests/desktop/kinds.test.cjs b/tests/desktop/kinds.test.cjs
+index 01062bb..0f067be 100644
+--- a/tests/desktop/kinds.test.cjs
++++ b/tests/desktop/kinds.test.cjs
+@@ -51,3 +51,9 @@ test('Linux sets only the icon, macOS nothing',()=>{
+  assert.deepEqual(setup('linux').open('docx'),[['icon','documents.png']]);
+  assert.deepEqual(setup('darwin').open('docx'),[]);
+ });
++
++test('Chromium never loads spelling dictionaries of its own',()=>{
++ const main=require('node:fs').readFileSync(path.join(desktop,'main.cjs'),'utf8');
++ assert(main.indexOf("app.on('session-created',created=>{created.setSpellCheckerLanguages?.([]);created.setSpellCheckerEnabled?.(false);});")<main.indexOf('session.fromPartition('));
++ assert(main.includes('session-created'));
++});
+diff --git a/tests/desktop/module-colors.test.cjs b/tests/desktop/module-colors.test.cjs
+index 34df1ab..f83ab8f 100644
+--- a/tests/desktop/module-colors.test.cjs
++++ b/tests/desktop/module-colors.test.cjs
+@@ -12,12 +12,11 @@ test('module colours are defined for light and dark themes',()=>{
+  }
+  assert(tabsCSS.includes('@media(prefers-color-scheme:dark)'), 'tabs system dark theme is missing');
+ });
+-test('Home tiles and recent icons use module colours',()=>{
++test('Home tiles use module colours, recent files the file type icons',()=>{
+  assert(homeJS.includes("thumb-'+type"), 'Home does not create typed blank tiles');
+- assert(homeJS.includes("symbol.classList.add('t-'+type)"), 'Home does not create typed recent icons');
+- for(const name of variables)assert(homeCSS.includes('var('+name+')'),name+' is not used');
++ assert(homeJS.includes('symbol.src=fileIcon(item.name)'), 'Home does not create file type icons');
++ for(const name of variables.filter(name=>!name.endsWith('-pdf')))assert(homeCSS.includes('var('+name+')'),name+' is not used');
+  assert(homeCSS.includes('.tile-blank .thumb{border-inline-start:3px solid'), 'blank tile accent is missing');
+- assert(homeCSS.includes('.file-link .ic.t-word'), 'recent icon tint is missing');
+ });
+ test('document tabs use typed icons and module accents',()=>{
+  assert(tabsJS.includes("icon.setAttribute('class','document-icon t-'+type)"), 'tabs do not create typed icons');

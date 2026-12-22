@@ -1,0 +1,187 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:07:56 +0000
+Subject: [PATCH] feat(ui): the same clipboard group in all editors, no icon
+ rails beside the sheet
+
+Closing a pane of the right panel hides its strip of icons too.
+---
+ apps/common/main/lib/elixir-chrome/SidePanels.js   |  9 +++++++--
+ apps/common/main/resources/less/elixir-ribbon.less | 14 ++++++++++++++
+ .../main/app/controller/RightMenu.js               |  2 ++
+ .../main/app/template/Toolbar.template             |  4 +++-
+ .../main/app/controller/RightMenu.js               |  2 ++
+ .../main/app/elixir-slide/Ribbon.js                | 13 +++++++------
+ .../main/app/controller/RightMenu.js               |  2 ++
+ .../main/app/elixir-chrome/Controller.js           |  3 +++
+ .../spreadsheeteditor/main/resources/less/app.less |  1 +
+ 9 files changed, 41 insertions(+), 9 deletions(-)
+
+diff --git a/apps/common/main/lib/elixir-chrome/SidePanels.js b/apps/common/main/lib/elixir-chrome/SidePanels.js
+index 820591f1..7f9cee2d 100644
+--- a/apps/common/main/lib/elixir-chrome/SidePanels.js
++++ b/apps/common/main/lib/elixir-chrome/SidePanels.js
+@@ -21,8 +21,13 @@ define([
+     'use strict';
+ 
+     var SidePanels = window.ElixirSidePanels = {
+-        prepare: function () {
++        // rightKey: setting of the right panel, which is then closed until asked for
++        prepare: function (rightKey) {
+             $('body').addClass('elx-norail');
++            try {
++                if (rightKey && Common.localStorage.getItem(rightKey) === null)
++                    Common.localStorage.setBool(rightKey, true);
++            } catch (e) {}
+         },
+ 
+         setup: function () {
+@@ -59,7 +64,7 @@ define([
+ 
+         dockComments: function () {
+             var me = this, $c = $('#left-panel-comments');
+-            if (!$c.length) return;
++            if (!$c.length || !$('#editor-container').length) return; // the spreadsheet keeps Comments on the left
+             this.$dock = $('<div id="elx-comments-dock" class="elx-comments-dock side-panel" style="display:none;"></div>').appendTo('#editor-container');
+             this.$dock.append($c);
+             var sync = function () {
+diff --git a/apps/common/main/resources/less/elixir-ribbon.less b/apps/common/main/resources/less/elixir-ribbon.less
+index 1866114f..1e36eb96 100644
+--- a/apps/common/main/resources/less/elixir-ribbon.less
++++ b/apps/common/main/resources/less/elixir-ribbon.less
+@@ -263,3 +263,17 @@
+     }
+ }
+ 
++// Clipboard: Cut, Copy and Format Painter below each other, the same in all three editors
++#toolbar .toolbar .group-clipboard .elset-column.elx-rows3 > .elset {
++    height: 16px;
++    &:not(:first-child) {
++        margin-top: 0;
++    }
++    .btn-toolbar:not(.x-huge) {
++        height: 16px;
++        svg.icon {
++            width: 16px;
++            height: 16px;
++        }
++    }
++}
+diff --git a/apps/documenteditor/main/app/controller/RightMenu.js b/apps/documenteditor/main/app/controller/RightMenu.js
+index eede7032..798cbedc 100644
+--- a/apps/documenteditor/main/app/controller/RightMenu.js
++++ b/apps/documenteditor/main/app/controller/RightMenu.js
+@@ -151,6 +151,8 @@ define([
+             }
+             Common.NotificationCenter.trigger('layout:changed', 'rightmenu');
+             this.rightmenu.fireEvent('editcomplete', this.rightmenu);
++            // a closed pane leaves no strip of icons behind
++            minimized && event && this.onRightMenuHide(null, false);
+         },
+ 
+         onApiFocusObject: function(SelectedObjects) {
+diff --git a/apps/documenteditor/main/app/template/Toolbar.template b/apps/documenteditor/main/app/template/Toolbar.template
+index 5bd4cea0..3809c388 100644
+--- a/apps/documenteditor/main/app/template/Toolbar.template
++++ b/apps/documenteditor/main/app/template/Toolbar.template
+@@ -27,9 +27,11 @@
+             <section class="panel" data-tab="home" role="tabpanel" aria-labelledby="home">
+                 <div class="group group-clipboard" data-group="clipboard">
+                     <span class="btn-slot text x-huge" id="slot-btn-paste"></span>
+-                    <div class="elset-column">
++                    <div class="elset-column elx-rows3">
+                         <div class="elset">
+                             <span class="btn-slot" id="slot-btn-cut"></span>
++                        </div>
++                        <div class="elset">
+                             <span class="btn-slot" id="slot-btn-copy"></span>
+                         </div>
+                         <div class="elset">
+diff --git a/apps/presentationeditor/main/app/controller/RightMenu.js b/apps/presentationeditor/main/app/controller/RightMenu.js
+index 849b95f7..0d32be08 100644
+--- a/apps/presentationeditor/main/app/controller/RightMenu.js
++++ b/apps/presentationeditor/main/app/controller/RightMenu.js
+@@ -127,6 +127,8 @@ define([
+             }
+             Common.NotificationCenter.trigger('layout:changed', 'rightmenu');
+             this.rightmenu.fireEvent('editcomplete', this.rightmenu);
++            // a closed pane leaves no strip of icons behind
++            minimized && event && this.onRightMenuHide(null, false);
+         },
+ 
+         onFocusObject: function(SelectedObjects, forceSignature, forceOpen) {
+diff --git a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+index 6daafe40..f0a191a3 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
++++ b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+@@ -98,12 +98,13 @@ define([
+             var $first = $home.children().first();
+ 
+             // Clipboard: Paste (large), Cut, Copy, Format Painter
+-            var $clip = this.group('clipboard').append(
+-                $static.find('#slot-btn-paste').attr('class', 'btn-slot text x-huge'));
+-            var $clipSmall = this.group('', 'small').append(
+-                $('<div class="elset"></div>').append($static.find('#slot-btn-cut'), $static.find('#slot-btn-copy')),
+-                $('<div class="elset"></div>').append($static.find('#slot-btn-copystyle')));
+-            $first.before($clip, $clipSmall, this.sep());
++            var $clip = this.group('clipboard', 'group-clipboard').append(
++                $static.find('#slot-btn-paste').attr('class', 'btn-slot text x-huge'),
++                $('<div class="elset-column elx-rows3"></div>').append(
++                    $('<div class="elset"></div>').append($static.find('#slot-btn-cut')),
++                    $('<div class="elset"></div>').append($static.find('#slot-btn-copy')),
++                    $('<div class="elset"></div>').append($static.find('#slot-btn-copystyle'))));
++            $first.before($clip, this.sep());
+ 
+             // Slides: New Slide (large, layouts gallery), Layout, Reset
+             var $slides = this.group('slides').append($static.find('#slot-addslide'));
+diff --git a/apps/spreadsheeteditor/main/app/controller/RightMenu.js b/apps/spreadsheeteditor/main/app/controller/RightMenu.js
+index 0c62be21..0bb13378 100644
+--- a/apps/spreadsheeteditor/main/app/controller/RightMenu.js
++++ b/apps/spreadsheeteditor/main/app/controller/RightMenu.js
+@@ -150,6 +150,8 @@ define([
+             }
+             Common.NotificationCenter.trigger('layout:changed', 'rightmenu');
+             Common.NotificationCenter.trigger('edit:complete', this.rightmenu);
++            // a closed pane leaves no strip of icons behind
++            minimized && event && this.onRightMenuHide(null, false);
+         },
+ 
+         onSelectionChanged: function(info) {
+diff --git a/apps/spreadsheeteditor/main/app/elixir-chrome/Controller.js b/apps/spreadsheeteditor/main/app/elixir-chrome/Controller.js
+index 87f46b6f..575859ec 100644
+--- a/apps/spreadsheeteditor/main/app/elixir-chrome/Controller.js
++++ b/apps/spreadsheeteditor/main/app/elixir-chrome/Controller.js
+@@ -13,6 +13,7 @@ define([
+     'core',
+     'common/main/lib/elixir-chrome/Icons',
+     'common/main/lib/elixir-chrome/CommandIndex',
++    'common/main/lib/elixir-chrome/SidePanels',
+     'spreadsheeteditor/main/app/elixir-chrome/Backstage',
+     'spreadsheeteditor/main/app/elixir-chrome/TitleBar'
+ ], function () {
+@@ -42,11 +43,13 @@ define([
+             if (this.fileMenu)
+                 this.backstage = new SSE.Views.ElixirBackstage({ controller: this, menu: this.fileMenu });
+             this.titleBar = new SSE.Views.ElixirTitleBar({ controller: this });
++            ElixirSidePanels.prepare('sse-hidden-rightmenu');
+         },
+ 
+         onAppReady: function (mode) {
+             this.mode = mode;
+             this.titleBar.setup(mode);
++            ElixirSidePanels.setup();
+         },
+ 
+         leftMenu: function () {
+diff --git a/apps/spreadsheeteditor/main/resources/less/app.less b/apps/spreadsheeteditor/main/resources/less/app.less
+index 8dec3fce..c67d30a7 100644
+--- a/apps/spreadsheeteditor/main/resources/less/app.less
++++ b/apps/spreadsheeteditor/main/resources/less/app.less
+@@ -153,6 +153,7 @@
+ @import "spellcheck.less";
+ @import "../../../../common/main/resources/less/elixir-chrome.less";
+ @import "../../../../common/main/resources/less/elixir-ribbon.less";
++@import "../../../../common/main/resources/less/elixir-side-panels.less";
+ @import "excel.less";
+ 
+ // PNG sprites disabled - using SVG sprite instead

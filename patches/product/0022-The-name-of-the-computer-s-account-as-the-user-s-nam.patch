@@ -1,0 +1,593 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:28:24 +0000
+Subject: [PATCH] The name of the computer's account as the user's name, a
+ compact About window, no help
+
+The help described another product and an old version of it.
+---
+ desktop/about.js                              | 26 +++++++++++++++
+ desktop/account-name.cjs                      | 32 +++++++++++++++++++
+ desktop/backstage.js                          | 12 +++----
+ desktop/compact-editor.js                     |  2 +-
+ desktop/home.js                               |  2 +-
+ desktop/index.html                            |  2 +-
+ desktop/main.cjs                              | 29 ++++++-----------
+ desktop/menu.cjs                              |  6 ++--
+ desktop/preload.cjs                           |  1 -
+ desktop/renderer.js                           | 10 ++++--
+ desktop/resources.cjs                         |  2 +-
+ desktop/shortcuts.cjs                         |  1 -
+ desktop/style.css                             |  7 ++++
+ tests/desktop/account-name.test.cjs           | 18 +++++++++++
+ tests/desktop/backstage-ai-namespace.test.cjs | 13 ++++----
+ tests/desktop/backstage-order.test.cjs        |  2 +-
+ tests/desktop/build-identity.test.cjs         |  2 +-
+ tests/desktop/home-content.test.cjs           |  6 ++--
+ tests/desktop/mac-review.test.cjs             |  4 +--
+ tests/desktop/offline-ui.test.cjs             |  6 ++--
+ tests/desktop/shortcuts-language.test.cjs     |  4 +--
+ tests/desktop/shortcuts-native.test.cjs       |  8 ++---
+ tests/desktop/update-menu.test.cjs            |  4 +--
+ 23 files changed, 135 insertions(+), 64 deletions(-)
+ create mode 100644 desktop/about.js
+ create mode 100644 desktop/account-name.cjs
+ create mode 100644 tests/desktop/account-name.test.cjs
+
+diff --git a/desktop/about.js b/desktop/about.js
+new file mode 100644
+index 0000000..bdab217
+--- /dev/null
++++ b/desktop/about.js
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++// Contents of the About window: logo, version, links, licence and origin.
++(()=>{
++const SITE='https://marmota-office.wi7.net',SOURCE='https://github.com/wi-wissen/marmota-office';
++const strings={
++ en:{version:'Version',site:'Website',source:'Source code',licence:'Licence',free:'Free software (GNU AGPL 3.0), without any warranty',based:'Built on ElixirOffice, Euro-Office and ONLYOFFICE by Ascensio System SIA. Not affiliated with these projects.',details:'Technical details'},
++ de:{version:'Version',site:'Webseite',source:'Quellcode',licence:'Lizenz',free:'Freie Software (GNU AGPL 3.0), ohne Gewährleistung',based:'Baut auf ElixirOffice, Euro-Office und ONLYOFFICE von Ascensio System SIA auf. Mit diesen Projekten nicht verbunden.',details:'Technische Angaben'},
++ fr:{version:'Version',site:'Site web',source:'Code source',licence:'Licence',free:'Logiciel libre (GNU AGPL 3.0), sans aucune garantie',based:'Basé sur ElixirOffice, Euro-Office et ONLYOFFICE d’Ascensio System SIA. Sans lien avec ces projets.',details:'Détails techniques'}};
++function fill(box,about,{language='en',close='Close'}={}){
++ const s=strings[String(language).slice(0,2)]||strings.en;
++ const add=(tag,className,text,parent=box)=>{const node=document.createElement(tag);if(className)node.className=className;if(text)node.textContent=text;parent.append(node);return node;};
++ const link=(label,href,parent)=>{const a=add('a','',label,parent);a.href=href;a.target='_blank';a.rel='noopener noreferrer';return a;};
++ const heading=box.querySelector('h2'),logo=document.createElement('img');
++ logo.src='/example/local-assets/desktop-home/suite.svg';logo.alt='';logo.width=logo.height=88;box.prepend(logo);
++ heading.textContent='Marmota Office';
++ if(about.version)add('p','about-version',s.version+' '+about.version);
++ const links=add('p','about-links');
++ link(s.site,SITE+(['de','fr'].includes(String(language).slice(0,2))?'/'+String(language).slice(0,2):''),links);link(s.source,SOURCE,links);link(s.licence,SOURCE+'/blob/main/LICENSE',links);
++ add('p','about-note',s.free);add('p','about-note',s.based);add('p','about-note','© 2026 Marmota Office contributors, ElixirOffice contributors, Ascensio System SIA');
++ const details=add('details','about-note');add('summary','',s.details,details);add('pre','',[about.build,about.graphics].filter(Boolean).join('\n'),details);
++ const button=add('button','btn btn-primary about-close',close);button.type='button';button.addEventListener('click',()=>box.close());button.focus();
++ box.addEventListener('click',event=>{if(event.target===box)box.close();});
++}
++window.EOAbout={fill};
++})();
+diff --git a/desktop/account-name.cjs b/desktop/account-name.cjs
+new file mode 100644
+index 0000000..086b64c
+--- /dev/null
++++ b/desktop/account-name.cjs
+@@ -0,0 +1,32 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++// The full name of the account on this computer, as other office suites use it for the first start.
++// Without one the login name; nothing is stored and nothing leaves the computer.
++const os=require('node:os'),fs=require('node:fs/promises'),{execFile}=require('node:child_process');
++const clean=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,200):'';
++const run=(file,args)=>new Promise(resolve=>execFile(file,args,{timeout:3000,windowsHide:true},(error,out)=>resolve(error?'':String(out))));
++// passwd: name:password:uid:gid:gecos:home:shell; the first part of gecos is the name, "&" the login name
++function gecos(text,uid){
++ const fields=text.split('\n').map(line=>line.split(':')).find(line=>line.length>=7&&Number(line[2])===uid);if(!fields)return '';
++ const name=clean(fields[4].split(',')[0].replace(/&/g,fields[0].charAt(0).toUpperCase()+fields[0].slice(1)));
++ return name==='Unknown'?'':name;
++}
++const registry=(text,name)=>clean((text.split(/\r?\n/).map(line=>line.trim()).find(line=>line.startsWith(name+' '))||'').split(/\s+REG_SZ\s+/)[1]||'');
++async function windows(command){
++ // the sign-in screen knows the shown name, also of Microsoft and school accounts; only taken if it is this user's
++ const key='HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI';
++ const [logon,me]=await Promise.all([command('reg',['query',key]),command('whoami',['/user','/fo','csv','/nh'])]);
++ const sid=/S-1-[\d-]+/.exec(me)?.[0];
++ return sid&&registry(logon,'LastLoggedOnUserSID')===sid?registry(logon,'LastLoggedOnDisplayName'):'';
++}
++async function read({platform=process.platform,user=()=>os.userInfo(),command=run,passwd=()=>fs.readFile('/etc/passwd','utf8')}={}){
++ let account;try{account=user()}catch{account={username:'',uid:-1}}
++ let name='';
++ try{
++  if(platform==='win32')name=await windows(command);
++  else if(platform==='darwin')name=clean(await command('id',['-F']));
++  else name=gecos(await passwd().catch(()=>''),account.uid)||gecos(await command('getent',['passwd',String(account.uid)]),account.uid);
++ }catch{}
++ return name||clean(account.username)||'User';
++}
++module.exports={read,gecos};
+diff --git a/desktop/backstage.js b/desktop/backstage.js
+index 59a64cd..b23393b 100644
+--- a/desktop/backstage.js
++++ b/desktop/backstage.js
+@@ -41,11 +41,7 @@ window.EODesktopBackstage=async function(win,main,info,action){
+    fm.items.push(item);this.items['eo-quit']=item;
+    item.on('click',()=>{fm.hide();return action('quit')});
+   }
+-  fm.miHelp?.show();fm.miHelp?.setDisabled(false);
+-  // Handle native Help before the server-only delegated panel callback.
+-  fm.$el.find('#fm-btn-help').off('click.eoDesktopHelp').on('click.eoDesktopHelp',event=>{
+-   event.preventDefault();event.stopImmediatePropagation();fm.hide();return action('help');
+-  });
++  fm.miHelp?.hide();
+   fm.miInfo?.show();fm.miInfo?.setCaption(t('info'));fm.$el.find('#fm-btn-info').insertAfter(fm.$el.find('#fm-btn-elx-open'));
+   // Show the Print item the editor's print command opens (#87, #69): Print, Ctrl+P and PDF export open the
+   // preview panel, which cannot be selected while its item is hidden. Word and Slides create both items and
+@@ -66,7 +62,7 @@ window.EODesktopBackstage=async function(win,main,info,action){
+   if(rail[0]?.append){
+    for(const id of ['save-desktop','save-copy','rename','edit','export-pdf','suggest'])fm.$el.find('#fm-btn-'+id).hide();
+    rail.find('.devider,.devider-last').hide();
+-   for(const id of ['elx-home','create','elx-open','info','save','download','print','print-with-preview','elx-export','elx-close','elx-ai','settings','help','elx-about','eo-quit'])
++   for(const id of ['elx-home','create','elx-open','info','save','download','print','print-with-preview','elx-export','elx-close','elx-ai','settings','elx-about','eo-quit'])
+     fm.$el.find('#fm-btn-'+id).appendTo(rail);
+    for(const [id,before]of [['eo-doc-separator','info'],['eo-app-separator','elx-ai']]){
+     let divider=fm.$el.find('#'+id);
+@@ -75,7 +71,7 @@ window.EODesktopBackstage=async function(win,main,info,action){
+    }
+   }
+  };
+- const captions={txtInfo:'info',txtHome:'home',txtNew:'new',txtOpen:'open',txtSaveAs:'saveAs',txtPrint:'print',txtClose:'close',txtOptions:'options',txtHelp:'help',txtAbout:'about'};
++ const captions={txtInfo:'info',txtHome:'home',txtNew:'new',txtOpen:'open',txtSaveAs:'saveAs',txtPrint:'print',txtClose:'close',txtOptions:'options',txtAbout:'about'};
+  for(const [key,value] of Object.entries(captions))bs[key]=t(value);
+  for(const [name,label] of [['elx-home','home'],['elx-open','open'],['elx-close','close'],['elx-about','about']])bs.items?.[name]?.setCaption(t(label));
+  const ensurePanel=name=>{
+@@ -175,7 +171,7 @@ window.EODesktopBackstage=async function(win,main,info,action){
+  },true);
+  const fireEvent=fm.fireEvent;
+  fm.fireEvent=function(event,args,...rest){
+-  const command=event==='item:click'&&{save:'save','save-desktop':'save-as',saveas:'save-as',rename:'rename','save-copy':'save-as',print:'print',printpreview:'print',exit:'close','file:open':'open',settings:'settings',opts:'settings',help:'help','elx-export':'export'}[args?.[1]];
++  const command=event==='item:click'&&{save:'save','save-desktop':'save-as',saveas:'save-as',rename:'rename','save-copy':'save-as',print:'print',printpreview:'print',exit:'close','file:open':'open',settings:'settings',opts:'settings','elx-export':'export'}[args?.[1]];
+   if(command){this.hide();return action(command)}
+   return fireEvent.call(this,event,args,...rest);
+  };
+diff --git a/desktop/compact-editor.js b/desktop/compact-editor.js
+index a53a42d..cbd0370 100644
+--- a/desktop/compact-editor.js
++++ b/desktop/compact-editor.js
+@@ -55,7 +55,7 @@ window.EOCompactChrome=Object.freeze({create({win,main,bridge,isBusy=()=>false})
+  }
+  const style=doc.createElement('style');
+  // Center the native header logo in its full-height box, independently of inline font metrics.
+- style.textContent='#app-title #header-logo{display:flex;align-items:center}.eo-compact-editor #app-title{display:none!important}body .eo-compact-search{position:fixed!important;top:8px!important;left:50%!important;right:auto!important;transform:translateX(-50%);width:min(440px,calc(100vw - 32px))!important;z-index:10020!important;background:var(--background-toolbar,#fff);box-shadow:0 4px 20px #0003}body .eo-compact-search[hidden]{display:none!important}';
++ style.textContent='#app-title #header-logo{display:flex;align-items:center}.eo-compact-editor #app-title{display:none!important}.eo-compact-editor #file-menu-panel{top:32px!important}body .eo-compact-search{position:fixed!important;top:8px!important;left:50%!important;right:auto!important;transform:translateX(-50%);width:min(440px,calc(100vw - 32px))!important;z-index:10020!important;background:var(--background-toolbar,#fff);box-shadow:0 4px 20px #0003}body .eo-compact-search[hidden]{display:none!important}';
+  doc.head.append(style);
+  if(header){observer=new win.MutationObserver(publish);const container=doc.getElementById('box-document-title');if(container)observer.observe(container,{attributes:true,subtree:true,childList:true,attributeFilter:['disabled','style','class','title','aria-label']});}
+  publish();
+diff --git a/desktop/home.js b/desktop/home.js
+index 4032bb3..a1ead59 100644
+--- a/desktop/home.js
++++ b/desktop/home.js
+@@ -20,7 +20,7 @@ function render(container,info,actions,view='home'){
+  }
+  if(!info.embedded){
+   const application=element('div','rail-actions');
+-  for(const [label,command]of [['options','settings'],['help','help'],['about','about']]){
++  for(const [label,command]of [['options','settings'],['about','about']]){
+    const b=button(t(label),()=>actions(command),'rail-item');b.dataset.action=command;application.append(b);
+   }
+   rail.append(application);layout.append(rail);
+diff --git a/desktop/index.html b/desktop/index.html
+index 7829c37..a87ce7d 100644
+--- a/desktop/index.html
++++ b/desktop/index.html
+@@ -1,4 +1,4 @@
+ <!doctype html>
+ <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ElixirOffice</title><meta name="color-scheme" content="light dark"><script src="/example/local-assets/desktop-home/home-theme.js"></script><link rel="stylesheet" href="/example/local-assets/desktop-home/home.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/feedback.css"></head>
+ <body><div id="home"></div><main id="workspace" hidden><div id="editor"></div></main><div id="message" role="status" hidden><svg class="eo-message-icon" aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor"/><path d="M8 7v4.5M8 4.5v.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="eo-message-text"></span><button type="button" class="eo-message-close" aria-label="Close">✕</button></div>
+-<script src="/example/local-assets/desktop-home/operation.js"></script><script src="/example/local-assets/web-apps/apps/api/documents/api.js"></script><script src="/home.js"></script><script src="/backstage.js"></script><script src="/ai.js"></script><script src="/errors.js"></script><script src="/markdown-writer.js"></script><script src="/pdf-compat.js"></script><script src="/office-alert.js"></script><script src="/feedback.js"></script><script src="/example/local-assets/desktop-home/format-dialog.js"></script><script src="/release-banner.js"></script><script src="/compact-editor.js"></script><script src="/draw-shortcut.js"></script><script src="/renderer.js"></script></body></html>
++<script src="/example/local-assets/desktop-home/operation.js"></script><script src="/example/local-assets/web-apps/apps/api/documents/api.js"></script><script src="/home.js"></script><script src="/about.js"></script><script src="/backstage.js"></script><script src="/ai.js"></script><script src="/errors.js"></script><script src="/markdown-writer.js"></script><script src="/pdf-compat.js"></script><script src="/office-alert.js"></script><script src="/feedback.js"></script><script src="/example/local-assets/desktop-home/format-dialog.js"></script><script src="/release-banner.js"></script><script src="/compact-editor.js"></script><script src="/draw-shortcut.js"></script><script src="/renderer.js"></script></body></html>
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 60e9b6b..0a2b81e 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -129,7 +129,7 @@ app.whenReady().then(async()=>{perfTrace.mark('startup','app-ready',{ms:Date.now
+ async function cleanupCapture(){
+  if(captureOptions?.profile){app.releaseSingleInstanceLock();await fs.rm(captureOptions.profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+ }
+-let showHelpAction,showAboutAction;
++let showAboutAction;
+ function withActive(run){
+  let focused=BrowserWindow.getFocusedWindow?.(),owner;
+  if(!focused)return false;
+@@ -141,7 +141,6 @@ function sendAction(name){
+  if(name==='quit')return quitApplication('user');
+  if(name==='move-menu')return showMoveMenu(registry.context());
+  if(name==='close-tab')return closeDocument(registry.context());
+- if(name==='help')return showHelpAction?.();
+  if(name==='about')return showAboutAction?.();
+  docContents().send('eo:action',name);
+ }
+@@ -354,7 +353,9 @@ function enqueueFile(filename){
+ }
+ // Lock files next to open documents (see file-locks.cjs). Never allowed to fail an open or save.
+ const fileLocks=require('./file-locks.cjs'),lockHandles=new Map(),lockLog=code=>{void safety.log(code);};
+-const lockMe=()=>({...fileLocks.identity(typeof settings?.author==='string'?settings.author:''),held:file=>[...lockHandles.values()].some(handle=>handle.held.some(item=>item.file===file))});
++// Name for comments and changes until the user enters another one: the full name of the computer's account.
++let userName='';const accountName=require('./account-name.cjs').read().then(name=>userName=name);
++const lockMe=()=>({...fileLocks.identity(typeof settings?.author==='string'&&settings.author.trim()?settings.author:userName),held:file=>[...lockHandles.values()].some(handle=>handle.held.some(item=>item.file===file))});
+ async function lockFor(document,target,stale){
+  if(captureOptions)return;
+  try{
+@@ -937,7 +938,7 @@ async function start() {
+   catch(error){if(app.isPackaged||error.code!=='ENOENT')throw error;}
+   const aboutText=buildIdentity?require('./build-identity.cjs').label(buildIdentity):'Development';
+   app.setAboutPanelOptions(buildIdentity?require('./build-identity.cjs').aboutOptions(buildIdentity):{applicationName:'ElixirOffice',applicationVersion:aboutText});
+-  const showAbout=()=>process.platform==='darwin'?app.showAboutPanel():dialog.showMessageBox(documentWindow(),{type:'info',title:t('about')+' ElixirOffice',message:'ElixirOffice',detail:aboutText+'\n\n'+require('./graphics.cjs').summary(graphicsState,t,chromeOptions().displayBackend),buttons:['OK'],defaultId:0,cancelId:0});
++  const showAbout=()=>process.platform==='darwin'?app.showAboutPanel():docContents().send('eo:action','about');
+ 
+   if(captureOptions&&captureOptions.locales.some(value=>!languageInfo.supported.includes(value)))throw Error('Unsupported capture locale');
+ 
+@@ -1040,9 +1041,8 @@ async function start() {
+     documentState().ready=true;if(documentState().initialSelection){const selected=documentState().initialSelection;documentState().initialSelection=null;return selected;}if(!documentState().pending.length)return null;
+     const selected=await openItem(documentState().pending.shift());return {...selected,morePending:documentState().pending.length>0};
+   }));
+-  handle('author',()=>typeof settings.author==='string'&&settings.author.trim()?settings.author:'ElixirOffice');
++  handle('author',async()=>typeof settings.author==='string'&&settings.author.trim()?settings.author:accountName);
+   handle('author-save',async value=>{if(typeof value!=='string'||!value.trim()||value.length>200||/[\u0000-\u001f\u007f]/.test(value))throw Error('Invalid author name');settings.author=value.trim();await persist();return settings.author;});
+-  handle('help',()=>help());
+   // Printer names for the print panel's combo box; always resolves (empty list without a print system).
+   handle('printers',()=>require('./printers.cjs').list(docContents()));
+   const pastedImages=require('./pasted-image.cjs').create({session});
+@@ -1050,7 +1050,7 @@ async function start() {
+   handle('odf-envelope',(bytes,password)=>require('./odf-envelope.cjs').unwrap(bytes,password));
+   // local file links of the editor: Chromium never lets the page open a file: URL itself; the native question is asked in openLocalLink
+   handle('open-local-link',url=>{const document=registry.context();if(!document||!require('./external.cjs').isLocalLink(url))return false;void openLocalLink(document,url).catch(()=>safety.log('local-link-failure'));return true;});
+-  handle('about',()=>showAbout());
++  handle('about',()=>({version:buildIdentity?.version||'',build:aboutText,graphics:require('./graphics.cjs').summary(graphicsState,t,chromeOptions().displayBackend)}));
+   handle('quit',()=>quitApplication('user'));
+   handle('restart',()=>{if(captureOptions||quitPending||systemExiting)return false;return quitApplication('restart',{restart:true});});
+   // Authorized top-frame action, with no renderer-supplied clipboard text.
+@@ -1477,20 +1477,9 @@ async function start() {
+     return settleClose(document,false);
+   });
+   const action=name=>()=>dispatchDocumentAction(registry.context(),name);
+-  const help=async()=>{
+-    const editor=['xlsx','ods'].includes(documentState().current?.format)?'spreadsheeteditor':['pptx','odp'].includes(documentState().current?.format)?'presentationeditor':'documenteditor';
+-    let language=languageInfo.language;
+-    if(!resources.hasAsset(assetManifest,'web-apps/apps/'+editor+'/main/resources/help/'+language+'/index.htm'))language='en';
+-    const prefix=resources.ORIGIN+'/example/local-assets/web-apps/apps/'+editor+'/main/resources/help/'+language+'/';
+-    const helpWindow=new BrowserWindow({parent:documentWindow(),width:1000,height:800,title:'ElixirOffice '+t('help'),webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false}});
+-    if(process.platform!=="darwin")helpWindow.setMenuBarVisibility(false);
+-    helpWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+-    helpWindow.webContents.on('will-navigate',(event,url)=>{if(!url.startsWith(prefix))event.preventDefault()});
+-    await helpWindow.loadURL(prefix+'index.htm');
+-  };
+-  showHelpAction=help;showAboutAction=showAbout;
++  showAboutAction=showAbout;
+   const interfaceAction=name=>()=>Promise.resolve().then(()=>setInterfaceSize(name==='interface-zoom-reset'?100:interfaceSize.step(interfaceOptions().value,name==='interface-zoom-in'?1:-1))).catch(()=>dialog.showErrorBox(t('interfaceSize'),t('error')));
+-  refreshInterfaceMenu=()=>Menu.setApplicationMenu(Menu.buildFromTemplate(require('./menu.cjs').template(process.platform,name=>name.startsWith('interface-zoom-')?interfaceAction(name):name==='quit'?()=>quitApplication('user'):()=>withActive(name==='about'?showAbout:action(name)),()=>withActive(()=>help().catch(()=>dialog.showErrorBox(t('help'),t('error')))),t,{interfaceSize:interfaceOptions().value,interfaceSizeEnabled:!captureOptions,language:languageInfo?.language})));
++  refreshInterfaceMenu=()=>Menu.setApplicationMenu(Menu.buildFromTemplate(require('./menu.cjs').template(process.platform,name=>name.startsWith('interface-zoom-')?interfaceAction(name):name==='quit'?()=>quitApplication('user'):()=>withActive(name==='about'?showAbout:action(name)),t,{interfaceSize:interfaceOptions().value,interfaceSizeEnabled:!captureOptions,language:languageInfo?.language})));
+   refreshInterfaceMenu();
+   if(process.platform!=="darwin")win.setMenuBarVisibility(false);
+ 
+diff --git a/desktop/menu.cjs b/desktop/menu.cjs
+index bebb951..2d155f1 100644
+--- a/desktop/menu.cjs
++++ b/desktop/menu.cjs
+@@ -7,7 +7,7 @@ function accelerators(language,platform){
+  if(language==='es'&&platform!=='darwin')return {new:'CommandOrControl+U',open:'CommandOrControl+A',save:'CommandOrControl+G',print:'CommandOrControl+P',close:'CommandOrControl+R'};
+  return {new:'CommandOrControl+N',open:'CommandOrControl+O',save:'CommandOrControl+S',print:'CommandOrControl+P',close:'CommandOrControl+W'};
+ }
+-function template(platform,action,help,t=key=>({file:'File',blankDoc:'New document',blankBook:'New spreadsheet',blankSlide:'New presentation',open:'Open',save:'Save',saveAs:'Save As',pdf:'Export PDF',print:'Print',close:'Close',edit:'Edit',about:'About',settings:'Settings',window:'Window',help:'Help',quit:'Quit',...require('./interface-size-strings.json')}[key]||key),{interfaceSize=100,interfaceSizeEnabled=true,language}={}) {
++function template(platform,action,t=key=>({file:'File',blankDoc:'New document',blankBook:'New spreadsheet',blankSlide:'New presentation',open:'Open',save:'Save',saveAs:'Save As',pdf:'Export PDF',print:'Print',close:'Close',edit:'Edit',about:'About',settings:'Settings',window:'Window',help:'Help',quit:'Quit',...require('./interface-size-strings.json')}[key]||key),{interfaceSize=100,interfaceSizeEnabled=true,language}={}) {
+  // On install-eligible platforms the app-owned command records exit intent.
+  // macOS keeps Electron's native Quit role and release-page-only updates.
+  const quit=platform==='darwin'?{role:'quit'}:{id:'eo-menu-quit',label:t('quit')+(platform==='darwin'?' ElixirOffice':''),click:action('quit')};
+@@ -32,7 +32,7 @@ function template(platform,action,help,t=key=>({file:'File',blankDoc:'New docume
+  // Empty (not null) overrides Electron's default role accelerators.
+  // The editor owns undo/redo keyboard handling on every desktop platform.
+  const edit={label:t('edit'),submenu:[{role:'undo',accelerator:''},{role:'redo',accelerator:''},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]};
+- if(platform!=='darwin'){file.submenu.push({type:'separator'},quit);return [file,edit,view,{role:'help',label:t('help'),submenu:[{label:'ElixirOffice '+t('help'),accelerator:'F1',click:help},{label:t('about')+' ElixirOffice',click:action('about')}]}]}
++ if(platform!=='darwin'){file.submenu.push({type:'separator'},quit);return [file,edit,view,{role:'help',label:t('help'),submenu:[{label:t('about')+' ElixirOffice',click:action('about')}]}]}
+  return [{label:'ElixirOffice',submenu:[
+   {role:'about',label:t('about')+' ElixirOffice'},{type:'separator'},
+   {label:t('settings')+'…',accelerator:'Command+,',click:action('settings')},
+@@ -42,6 +42,6 @@ function template(platform,action,help,t=key=>({file:'File',blankDoc:'New docume
+  ]},file,edit,view,{role:'windowMenu',label:t('window'),submenu:[
+   {role:'minimize',accelerator:'Command+M'},{role:'zoom'},
+   {role:'close',accelerator:''}
+- ]},{role:'help',label:t('help'),submenu:[{label:'ElixirOffice '+t('help'),accelerator:'F1',click:help}]}];
++ ]}];
+ }
+ module.exports={accelerators,template};
+diff --git a/desktop/preload.cjs b/desktop/preload.cjs
+index cca2b27..536433b 100644
+--- a/desktop/preload.cjs
++++ b/desktop/preload.cjs
+@@ -18,7 +18,6 @@ contextBridge.exposeInMainWorld('eoDesktop', Object.freeze({
+   interfaceSizeSet: value => ipcRenderer.invoke('eo:interface-size-set', value),
+   languageOptions: () => ipcRenderer.invoke('eo:language-options'),
+   languageSettings: value => ipcRenderer.invoke('eo:language-settings', value),
+-  help: () => ipcRenderer.invoke('eo:help'),
+   pastedImage: url => ipcRenderer.invoke('eo:pasted-image', url),
+   odfEnvelope: (bytes, password) => ipcRenderer.invoke('eo:odf-envelope', bytes, password),
+   openLocalLink: url => ipcRenderer.invoke('eo:open-local-link', url),
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 65e8edd..26d0b0f 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -57,7 +57,7 @@ async function returnHome(){
+   compactChrome?.dispose();compactChrome=null;pdfCompatibility?.dispose();pdfCompatibility=null;controller?.dispose();controller=null;feedback?.dispose();feedback=null;lastOperation=null;lastRecovery=null;editor?.destroyEditor();editor=null;file=null;frame=null;main=null;window.EOLocalSession=null;$('workspace').hidden=true;$('home').hidden=false;status('');await refreshHome('home');
+  }catch(error){fail(error)}
+ }
+-function desktopAction(action,value){if(choosingSaveAs)return;return ({open:()=>run(()=>eoDesktop.choose()),new:()=>run(()=>eoDesktop.create(value)),template:()=>run(()=>eoDesktop.template(value)),recent:()=>run(()=>eoDesktop.recent(value)),'recent-remove':()=>eoDesktop.removeRecent(value).then(()=>refreshHome()).catch(fail),'recents-clear':()=>eoDesktop.clearRecents().then(()=>refreshHome()).catch(fail),save:()=>save(),'save-as':()=>save(true),export:()=>exportCopy(),rename:()=>rename(value),pdf:()=>openPrint(false),print:()=>openPrint(true),'pdf-now':()=>pdf(false,undefined,value),'print-now':()=>pdf(true,undefined,value),help:()=>eoDesktop.help(),about:()=>eoDesktop.about(),quit:()=>eoDesktop.quit(),settings:()=>showOptions(),fonts:()=>fontConsent(),'move-menu':()=>eoDesktop.moveMenu().catch(fail),close:()=>info?.capture?returnHome():eoDesktop.closeTab().catch(fail),home:()=>returnHome(),cancel:()=>abort?.abort()}[action]||(()=>{}))();}
++function desktopAction(action,value){if(choosingSaveAs)return;return ({open:()=>run(()=>eoDesktop.choose()),new:()=>run(()=>eoDesktop.create(value)),template:()=>run(()=>eoDesktop.template(value)),recent:()=>run(()=>eoDesktop.recent(value)),'recent-remove':()=>eoDesktop.removeRecent(value).then(()=>refreshHome()).catch(fail),'recents-clear':()=>eoDesktop.clearRecents().then(()=>refreshHome()).catch(fail),save:()=>save(),'save-as':()=>save(true),export:()=>exportCopy(),rename:()=>rename(value),pdf:()=>openPrint(false),print:()=>openPrint(true),'pdf-now':()=>pdf(false,undefined,value),'print-now':()=>pdf(true,undefined,value),about:()=>showAbout(),quit:()=>eoDesktop.quit(),settings:()=>showOptions(),fonts:()=>fontConsent(),'move-menu':()=>eoDesktop.moveMenu().catch(fail),close:()=>info?.capture?returnHome():eoDesktop.closeTab().catch(fail),home:()=>returnHome(),cancel:()=>abort?.abort()}[action]||(()=>{}))();}
+ 
+ const fail=(error,saveError=false)=>{if(EODesktopErrors.cancelled(error)){window.EOLocalFailure=null;status('');return}const reason=EODesktopErrors.message(error,info?.strings);window.EOLocalFailure=reason;status('');EOOfficeAlert.show(document,{message:reason,detail:typeof error==='string'?error:error?.reason||error?.message||'',error:error instanceof Error?error:null,strings:info?.strings,name:file?.name,diagnostics:saveError?()=>eoDesktop.copySaveDiagnostics().catch(()=>{}):null});};
+ function buttons(busy) {
+@@ -643,6 +643,12 @@ function modal(title){
+ function modalButton(box,label,action){
+  const button=document.createElement('button');button.type='button';button.textContent=label;button.addEventListener('click',()=>Promise.resolve(action()).catch(fail));box.append(button);return button;
+ }
++async function showAbout(){
++ if(document.querySelector('.desktop-about'))return;
++ const about=await eoDesktop.about(),returnTarget=document.activeElement,box=modal('');
++ box.classList.add('desktop-about');EOAbout.fill(box,about,{language:info.language,close:t('opClose')});
++ box.addEventListener('close',()=>returnTarget?.focus?.(),{once:true});
++}
+ let releaseBanner;
+ async function showOptions(){
+  const options=await eoDesktop.recoveryOptions(),windowOptions=await eoDesktop.windowOptions(),releaseOptions=await eoDesktop.releaseOptions(),languageOptions=await eoDesktop.languageOptions(),interfaceOptions=await eoDesktop.interfaceSize(),invoker=document.activeElement,returnFrame=frame,returnFile=file,returnController=controller;
+@@ -797,7 +803,7 @@ eoDesktop.onAction(async (action,details)=>{
+   if(choosingSaveAs)return;
+   if(action==='save-close'){const attemptId=details?.attemptId;if(typeof attemptId!=='string')return;try{if(await save())await eoDesktop.closeSaved(attemptId);}catch(error){fail(error)}finally{closeCheck=false;await eoDesktop.closeCancelled(attemptId).catch(()=>{});if(pendingRequested)setTimeout(drainPending,0);if(fontRefreshRequested)setTimeout(refreshFonts,0)}return}
+   if(/^quick-(save|undo|redo|search)$/.test(action)){compactChrome?.perform(action.slice(6));return;}
+-  ({'tab-limit':()=>status(t('tabLimit')),'backstage-home':()=>backstage?.open().catch(fail),'external-error':()=>status(t('error')),settings:()=>showOptions(),fonts:()=>fontConsent(),'move-menu':()=>eoDesktop.moveMenu().catch(fail),close:()=>info?.capture?returnHome():eoDesktop.closeTab().catch(fail),home:()=>returnHome(),cancel:()=>abort?.abort(),'new-docx':()=>run(()=>eoDesktop.create('docx')),'new-xlsx':()=>run(()=>eoDesktop.create('xlsx')),'new-pptx':()=>run(()=>eoDesktop.create('pptx')),open:()=>run(()=>eoDesktop.choose()),save:()=>save(),'save-as':()=>save(true),export:()=>exportCopy(),pdf:()=>openPrint(false),print:()=>openPrint(true)}[action]||(()=>{}))();
++  ({'tab-limit':()=>status(t('tabLimit')),about:()=>showAbout().catch(fail),'backstage-home':()=>backstage?.open().catch(fail),'external-error':()=>status(t('error')),settings:()=>showOptions(),fonts:()=>fontConsent(),'move-menu':()=>eoDesktop.moveMenu().catch(fail),close:()=>info?.capture?returnHome():eoDesktop.closeTab().catch(fail),home:()=>returnHome(),cancel:()=>abort?.abort(),'new-docx':()=>run(()=>eoDesktop.create('docx')),'new-xlsx':()=>run(()=>eoDesktop.create('xlsx')),'new-pptx':()=>run(()=>eoDesktop.create('pptx')),open:()=>run(()=>eoDesktop.choose()),save:()=>save(),'save-as':()=>save(true),export:()=>exportCopy(),pdf:()=>openPrint(false),print:()=>openPrint(true)}[action]||(()=>{}))();
+ });
+ document.addEventListener('dragover',event=>{if(event.dataTransfer?.types.includes('Files')){event.preventDefault();document.body.classList.add('drag')}});
+ document.addEventListener('dragleave',()=>document.body.classList.remove('drag'));document.addEventListener('drop',drop,true);
+diff --git a/desktop/resources.cjs b/desktop/resources.cjs
+index ff38345..c50d89f 100644
+--- a/desktop/resources.cjs
++++ b/desktop/resources.cjs
+@@ -11,7 +11,7 @@ function policy(editor){
+ function resolve(url,assets,shell){
+  let relative;try{relative=decodeURIComponent(url.pathname)}catch{return {status:400}}
+  let root;
+- if(['/tabs.html','/tabs.js','/tabs.css','/index.html','/renderer.js','/draw-shortcut.js','/release-banner.js','/compact-editor.js','/style.css','/pdf.js','/home.js','/backstage.js','/ai.js','/errors.js','/markdown-writer.js','/pdf-compat.js','/office-alert.js','/feedback.js','/feedback.css','/font-resolver.js','/computer-fonts.js'].includes(relative)){root=shell;relative=relative.slice(1)}
++ if(['/tabs.html','/tabs.js','/tabs.css','/index.html','/renderer.js','/draw-shortcut.js','/release-banner.js','/compact-editor.js','/style.css','/pdf.js','/home.js','/about.js','/backstage.js','/ai.js','/errors.js','/markdown-writer.js','/pdf-compat.js','/office-alert.js','/feedback.js','/feedback.css','/font-resolver.js','/computer-fonts.js'].includes(relative)){root=shell;relative=relative.slice(1)}
+  else if(/^\/example\/local-assets\/sdkjs\/common\/desktop\/(pdf|legacy-worker)\.js$/.test(relative)){root=shell;relative=path.basename(relative)}
+  else if(relative.startsWith('/example/local-assets/')){
+   root=assets;relative=relative.slice('/example/local-assets/'.length).replace(/^\d+\.\d+\.\d+-[a-f0-9]+\//,'');
+diff --git a/desktop/shortcuts.cjs b/desktop/shortcuts.cjs
+index 4bde964..86f4577 100644
+--- a/desktop/shortcuts.cjs
++++ b/desktop/shortcuts.cjs
+@@ -11,7 +11,6 @@ function map(language,platform){
+ // Handle native file commands before a focused editor iframe consumes them.
+ function command(input,platform,format,language) {
+  if(input.type!=='keyDown'||input.isComposing||input.alt||(input.modifiers||[]).some(value=>/^altgr(?:aph)?$/i.test(value)))return null;
+- if((input.key==="F1"||input.code==="F1")&&!input.control&&!input.meta&&!input.shift)return "help";
+  if(platform!=='darwin'&&(input.key==='F12'||input.code==="F12")&&!input.control&&!input.meta&&!input.shift)return 'save-as';
+  if(platform==='darwin'?(!input.meta||input.control):(!input.control||input.meta))return null;
+  let key=String(input.key||'').toLowerCase();
+diff --git a/desktop/style.css b/desktop/style.css
+index 61c03de..d396700 100644
+--- a/desktop/style.css
++++ b/desktop/style.css
+@@ -78,3 +78,10 @@ body{padding-block-end:var(--desktop-release-height,0px);box-sizing:border-box}
+ /* nothing but the slides on the audience's display */
+ .slide-show #message,.slide-show .desktop-release-notice{display:none!important}
+ .slide-show body{--eo-message-height:0px!important}
++.desktop-about{width:360px;box-sizing:border-box;padding:28px 28px 20px;text-align:center;border-radius:12px;line-height:1.45}
++.desktop-about h2{margin:10px 0 2px;font-size:22px;font-weight:600}.desktop-about p{margin:0}
++.desktop-about .about-version{color:var(--text-2)}.desktop-about .about-links{display:flex;justify-content:center;gap:18px;margin:14px 0 16px}
++.desktop-about a{color:var(--accent);text-decoration:none}.desktop-about a:hover{text-decoration:underline}
++.desktop-about .about-note{font-size:12px;color:var(--text-2);margin-top:6px}
++.desktop-about summary{cursor:pointer}.desktop-about pre{margin:6px 0 0;font:11px/1.4 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
++.desktop-options .about-close{margin:18px 0 0;padding:0 24px}.desktop-about .about-close:focus:not(:focus-visible){outline:none}
+diff --git a/tests/desktop/account-name.test.cjs b/tests/desktop/account-name.test.cjs
+new file mode 100644
+index 0000000..96efe96
+--- /dev/null
++++ b/tests/desktop/account-name.test.cjs
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),{read}=require('../../desktop/account-name.cjs');
++const user=()=>({username:'lena',uid:1000}),none=async()=>'';
++test('Linux: full name from passwd, then from the directory service, then the login name',async()=>{
++ const passwd=gecos=>async()=>'root:x:0:0:root:/root:/bin/sh\nlena:x:1000:1000:'+gecos+':/home/lena:/bin/sh\n';
++ assert.equal(await read({platform:'linux',user,command:none,passwd:passwd('Lena Beispiel,,,')}),'Lena Beispiel');
++ assert.equal(await read({platform:'linux',user,command:none,passwd:passwd('& Beispiel')}),'Lena Beispiel');
++ assert.equal(await read({platform:'linux',user,command:none,passwd:passwd('')}),'lena');
++ assert.equal(await read({platform:'linux',user,command:async()=>'lena:x:1000:1000:Lena B.:/h:/bin/sh\n',passwd:async()=>{throw Error('gone')}}),'Lena B.');
++});
++test('Windows: the shown name, only when it belongs to this user',async()=>{
++ const logon=sid=>'\r\nHKEY_LOCAL_MACHINE\\X\r\n    LastLoggedOnDisplayName    REG_SZ    Lena Beispiel\r\n    LastLoggedOnUserSID    REG_SZ    '+sid+'\r\n';
++ const command=sid=>async file=>file==='reg'?logon(sid):'"pc\\lena","S-1-5-21-1-2-3-1001"\r\n';
++ assert.equal(await read({platform:'win32',user,command:command('S-1-5-21-1-2-3-1001')}),'Lena Beispiel');
++ assert.equal(await read({platform:'win32',user,command:command('S-1-5-21-1-2-3-1002')}),'lena');
++ assert.equal(await read({platform:'win32',user,command:none}),'lena');
++});
+diff --git a/tests/desktop/backstage-ai-namespace.test.cjs b/tests/desktop/backstage-ai-namespace.test.cjs
+index 09bc24b..c8c01bd 100644
+--- a/tests/desktop/backstage-ai-namespace.test.cjs
++++ b/tests/desktop/backstage-ai-namespace.test.cjs
+@@ -2,18 +2,17 @@
+ 'use strict';
+ const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ for(const [name,ai,enabled]of [['absent',undefined,false],['empty',{},false],['locale-only',{ConfigForm:{desktopKeyLabel:'localized'}},false],['unconfigured',{Settings:{isConfigured:()=>false}},false],['configured',{Settings:{isConfigured:()=>true}},true]]){
+- test('native backstage accepts '+name+' AI namespace and preserves Help',async()=>{
+-  let shown=0,disabled,aiVisible,hidden=0,handler,command;
+-  const element={attr(){return this},find(){return this},off(){return this},on(_name,fn){handler=fn;return this},insertAfter(){return this}};
+-  const fm={items:[],$el:element,miHelp:{show(){shown++},setDisabled(value){disabled=value}},hide(){hidden++},fireEvent(){throw Error('Server event must not receive native Help')}};
++ test('native backstage accepts '+name+' AI namespace and hides Help',async()=>{
++  let helpHidden=0,aiVisible,hidden=0,command;
++  const element={attr(){return this},find(){return this},off(){return this},on(){return this},insertAfter(){return this}};
++  const fm={items:[],$el:element,miHelp:{hide(){helpHidden++}},hide(){hidden++},fireEvent(){throw Error('Server event must not receive native Help')}};
+   const bs={rendered:true,fm,items:{'elx-ai':{show(){aiVisible=true},hide(){aiVisible=false}}},afterApplyMode(){}};
+   const win={SSE:{getController:()=>({backstage:bs})},Common:{ElixirAI:ai,UI:{MenuItem:class{constructor(options){this.options=options}on(){}hide(){}}}},$:()=>element,document:{addEventListener(){},createElement:()=>({}),head:{append(){}}}};
+   const visibility=[],window={CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail;}},dispatchEvent(event){visibility.push(event);}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../desktop/backstage.js'),'utf8'),{window});
+   const adapter=await window.EODesktopBackstage(win,{api:{}},{strings:{},language:'en'},value=>{command=value});
+   assert.doesNotThrow(()=>adapter.operation({id:'local-operation-1',scope:'public',phase:'ready',name:'public.docx'}),'Lifecycle observer must survive an unrendered File menu');
+   assert.equal(bs.items['eo-move'].options.canFocused,true,'The desktop move command remains keyboard focusable');
+-  assert.equal(shown,1);assert.equal(disabled,false);assert.equal(aiVisible,enabled);
+-  let prevented=false,stopped=false;handler({preventDefault(){prevented=true},stopImmediatePropagation(){stopped=true}});
+-  assert(prevented&&stopped);assert.equal(hidden,1);assert.equal(command,'help');assert.equal(visibility.at(-1).type,'eo:backstage-visibility');assert.equal(visibility.at(-1).detail,false);
++  assert.equal(helpHidden,1);assert.equal(aiVisible,enabled);
++  assert.equal(hidden,0);assert.equal(command,undefined);
+  });
+ }
+diff --git a/tests/desktop/backstage-order.test.cjs b/tests/desktop/backstage-order.test.cjs
+index 5a3ed7a..28e1aa5 100644
+--- a/tests/desktop/backstage-order.test.cjs
++++ b/tests/desktop/backstage-order.test.cjs
+@@ -45,7 +45,7 @@ async function fixture(preview=false,options={}){
+ }
+ for(const preview of [false,true]){
+  test('desktop Office rail order, no separate Rename/tab move, '+(preview?'preview':'direct')+' Print',async()=>{
+-  const f=await fixture(preview);const expected=['elx-home','create','elx-open','info','save','download',preview?'print-with-preview':'print','elx-export','elx-close','settings','help','elx-about','eo-quit'].map(id=>'fm-btn-'+id);
++  const f=await fixture(preview);const expected=['elx-home','create','elx-open','info','save','download',preview?'print-with-preview':'print','elx-export','elx-close','settings','elx-about','eo-quit'].map(id=>'fm-btn-'+id);
+   assert.deepEqual(f.visible(),expected);
+   f.bs.afterApplyMode();assert.deepEqual(f.visible(),expected,'applyMode is idempotent');
+   assert.equal(f.nodes.get('fm-btn-elx-export')[0].caption,'Exporter','Export is not misleadingly named PDF');
+diff --git a/tests/desktop/build-identity.test.cjs b/tests/desktop/build-identity.test.cjs
+index ebfe4b2..3a03344 100644
+--- a/tests/desktop/build-identity.test.cjs
++++ b/tests/desktop/build-identity.test.cjs
+@@ -33,7 +33,7 @@ test('About is accessible on all platforms and existing translated label is used
+  const {template}=require('../../desktop/menu.cjs');
+  for(const platform of ['linux','win32','darwin']){
+   const actions=[],walk=rows=>rows.flatMap(row=>[row,...(row.submenu?walk(row.submenu):[])]);
+-  const menu=walk(template(platform,name=>()=>actions.push(name),()=>{},key=>key==='about'?'Localized About':key));
++  const menu=walk(template(platform,name=>()=>actions.push(name),key=>key==='about'?'Localized About':key));
+   const about=menu.find(row=>row.label==='Localized About ElixirOffice');assert(about);
+   if(platform==='darwin')assert.equal(about.role,'about');else{about.click();assert.deepEqual(actions,['about'])}
+  }
+diff --git a/tests/desktop/home-content.test.cjs b/tests/desktop/home-content.test.cjs
+index 1590baf..169d927 100644
+--- a/tests/desktop/home-content.test.cjs
++++ b/tests/desktop/home-content.test.cjs
+@@ -24,10 +24,10 @@ for(const language of ['en','fr']){
+  test(language+' standalone Home has application commands without document commands or another brand row',()=>{
+   const f=fixture({language});const rail=f.cls('rail')[0];assert(rail);
+   const buttons=f.all(node=>node.tagName==='button',rail);
+-  assert.deepEqual(buttons.map(node=>node.textContent),['home','new','open','options','help','about'].map(key=>f.strings[key]));
++  assert.deepEqual(buttons.map(node=>node.textContent),['home','new','open','options','about'].map(key=>f.strings[key]));
+   assert.equal(f.cls('topbar').length,0);
+-  for(const key of ['options','help','about'])buttons.find(node=>node.textContent===f.strings[key]).onclick();
+-  assert.deepEqual(f.actions,[['settings'],['help'],['about']]);
++  for(const key of ['options','about'])buttons.find(node=>node.textContent===f.strings[key]).onclick();
++  assert.deepEqual(f.actions,[['settings'],['about']]);
+  });
+ }
+ test('embedded Home/New/Open keep one shared content component with no second rail or application actions',()=>{
+diff --git a/tests/desktop/mac-review.test.cjs b/tests/desktop/mac-review.test.cjs
+index 8507471..863a85d 100644
+--- a/tests/desktop/mac-review.test.cjs
++++ b/tests/desktop/mac-review.test.cjs
+@@ -2,8 +2,8 @@
+ const test=require('node:test'),assert=require('node:assert/strict');
+ const {template}=require('../../desktop/menu.cjs'),{configuration}=require('../../tools/desktop/mac-config.cjs'),{clean,types,unused}=require('../../tools/desktop/mac-after-pack.cjs');
+ test('Mac menus preserve editor undo/redo, native window role and document Close accelerator',()=>{
+- const menu=template('darwin',()=>()=>{},()=>{});assert.deepEqual(menu.map(item=>item.label),['ElixirOffice','File','Edit','View','Window','Help']);
+- for(const platform of ['darwin','linux','win32'])for(const item of template(platform,()=>()=>{},()=>{}).find(item=>item.label==='Edit').submenu.filter(item=>['undo','redo'].includes(item.role)))assert.equal(item.accelerator,'');
++ const menu=template('darwin',()=>()=>{});assert.deepEqual(menu.map(item=>item.label),['ElixirOffice','File','Edit','View','Window']);
++ for(const platform of ['darwin','linux','win32'])for(const item of template(platform,()=>()=>{}).find(item=>item.label==='Edit').submenu.filter(item=>['undo','redo'].includes(item.role)))assert.equal(item.accelerator,'');
+  assert.equal(menu.find(item=>item.label==='File').submenu.find(item=>item.label==='Close').accelerator,'CommandOrControl+W');
+  assert(menu[0].submenu.some(item=>item.role==='services'));assert(menu[0].submenu.some(item=>item.label==='Settings…'));
+  assert.equal(menu.find(item=>item.label==='Window').submenu.find(item=>item.role==='close').accelerator,'');
+diff --git a/tests/desktop/offline-ui.test.cjs b/tests/desktop/offline-ui.test.cjs
+index 49f9d57..2d06b71 100644
+--- a/tests/desktop/offline-ui.test.cjs
++++ b/tests/desktop/offline-ui.test.cjs
+@@ -2,10 +2,10 @@
+ 'use strict';
+ const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+ const {template}=require('../../desktop/menu.cjs'),{policy,response,ORIGIN}=require('../../desktop/resources.cjs');
+-test('all OS menus include localized functional offline Help',()=>{
++test('no menu offers a help',()=>{
+  for(const platform of ['linux','win32','darwin']){
+-  let opened=0;const menus=template(platform,()=>()=>{},()=>opened++,key=>key==='help'?'Aide':key);
+-  const help=menus.find(item=>item.role==='help');assert.equal(help.label,'Aide');help.submenu[0].click();assert.equal(opened,1);
++  const items=template(platform,()=>()=>{}).flatMap(item=>[item,...(item.submenu||[])]);
++  assert(!items.some(item=>item.accelerator==='F1'||/ElixirOffice (help|Help)/.test(item.label||'')));
+  }
+ });
+ test('media policy accepts only bundled/blob/data media and keeps external connections blocked',()=>{
+diff --git a/tests/desktop/shortcuts-language.test.cjs b/tests/desktop/shortcuts-language.test.cjs
+index d6e54ad..dd52a01 100644
+--- a/tests/desktop/shortcuts-language.test.cjs
++++ b/tests/desktop/shortcuts-language.test.cjs
+@@ -40,14 +40,14 @@ test('English: classic letters still fire and Spanish letters do not',()=>{
+ });
+ test('Spanish menu labels show the active shortcuts',()=>{
+  for(const platform of ['linux','win32']){
+-  const items=template(platform,()=>()=>{},()=>{},undefined,{language:'es'}).flatMap(item=>[item,...(item.submenu||[])]);
++  const items=template(platform,()=>()=>{},undefined,{language:'es'}).flatMap(item=>[item,...(item.submenu||[])]);
+   const find=label=>items.find(item=>item.label===label);
+   assert.equal(find('New document').accelerator,'CommandOrControl+U');
+   assert.equal(find('Open').accelerator,'CommandOrControl+A');
+   assert.equal(find('Save').accelerator,'CommandOrControl+G');
+   assert.equal(find('Print').accelerator,'CommandOrControl+P');
+   assert.equal(find('Close').accelerator,'CommandOrControl+R');
+-  const en=template(platform,()=>()=>{},()=>{},undefined,{language:'en'}).flatMap(item=>[item,...(item.submenu||[])]);
++  const en=template(platform,()=>()=>{},undefined,{language:'en'}).flatMap(item=>[item,...(item.submenu||[])]);
+   assert.equal(en.find(item=>item.label==='New document').accelerator,'CommandOrControl+N');
+   assert.equal(en.find(item=>item.label==='Close').accelerator,'CommandOrControl+W');
+  }
+diff --git a/tests/desktop/shortcuts-native.test.cjs b/tests/desktop/shortcuts-native.test.cjs
+index 83de541..93ef193 100644
+--- a/tests/desktop/shortcuts-native.test.cjs
++++ b/tests/desktop/shortcuts-native.test.cjs
+@@ -19,11 +19,11 @@ test('native file commands use the platform modifier and preserve unrelated edit
+ test('Ctrl+Q remains editor-owned on Windows/Linux while Cmd+Q quits on macOS',()=>{
+  for(const platform of ['linux','win32']){
+   assert.equal(command({type:'keyDown',key:'q',control:true},platform,'docx'),null);
+-  const menu=template(platform,()=>()=>{},()=>{}),items=menu.flatMap(item=>[item,...(item.submenu||[])]);
++  const menu=template(platform,()=>()=>{}),items=menu.flatMap(item=>[item,...(item.submenu||[])]);
+   assert.equal(items.find(item=>item.id==='eo-menu-quit').accelerator,undefined);
+  }
+  assert.equal(command({type:'keyDown',key:'q',meta:true},'darwin','docx'),'quit');
+- assert(template('darwin',()=>()=>{},()=>{}).flatMap(item=>[item,...(item.submenu||[])]).some(item=>item.role==='quit'));
++ assert(template('darwin',()=>()=>{}).flatMap(item=>[item,...(item.submenu||[])]).some(item=>item.role==='quit'));
+ });
+ test('one native keydown prevents renderer/menu double handling; repeats and capture stay blocked',()=>{
+  let listener;const events=[],contents={on:(type,fn)=>{assert.equal(type,'before-input-event');listener=fn}};
+@@ -40,7 +40,7 @@ test('Office Save As and editor chords match native menu declarations on every p
+  const {template}=require('../../desktop/menu.cjs');
+  for(const platform of ['linux','win32','darwin']){
+   const flatten=items=>items.flatMap(item=>[item,...(item.submenu?flatten(item.submenu):[])]);
+-  const menu=flatten(template(platform,()=>()=>{},()=>{})),mac=platform==='darwin';
++  const menu=flatten(template(platform,()=>()=>{})),mac=platform==='darwin';
+   assert.equal(menu.find(item=>item.label==='Save As').accelerator,mac?'Command+Shift+S':'F12');
+   assert.equal(menu.find(item=>item.label==='Export PDF').accelerator,undefined);
+   if(!mac){
+@@ -59,4 +59,4 @@ test('Office Save As and editor chords match native menu declarations on every p
+  }
+ });
+ 
+-test("F1 reaches native Help without consuming modified or composing keys",()=>{for(const platform of ["linux","win32","darwin"]){assert.equal(command({type:"keyDown",key:"F1"},platform,"docx"),"help");for(const extra of [{control:true},{meta:true},{shift:true},{alt:true},{isComposing:true},{type:"keyUp"}])assert.equal(command({type:"keyDown",key:"F1",...extra},platform,"docx"),null);}});
++test("F1 is no application command, there is no help",()=>{for(const platform of ["linux","win32","darwin"]){assert.equal(command({type:"keyDown",key:"F1"},platform,"docx"),null);for(const extra of [{control:true},{meta:true},{shift:true},{alt:true},{isComposing:true},{type:"keyUp"}])assert.equal(command({type:"keyDown",key:"F1",...extra},platform,"docx"),null);}});
+diff --git a/tests/desktop/update-menu.test.cjs b/tests/desktop/update-menu.test.cjs
+index e4948ca..6610502 100644
+--- a/tests/desktop/update-menu.test.cjs
++++ b/tests/desktop/update-menu.test.cjs
+@@ -3,7 +3,7 @@
+ const test=require('node:test'),assert=require('node:assert/strict'),{template}=require('../../desktop/menu.cjs');
+ function all(items){return items.flatMap(item=>[item,...(Array.isArray(item.submenu)?all(item.submenu):[])]);}
+ for(const platform of ['linux','win32'])test('native '+platform+' Quit uses the explicit app command without stealing editor Ctrl+Q',()=>{
+- const called=[],items=all(template(platform,name=>()=>called.push(name),()=>{},key=>key==='quit'?'Quitter':key)),commands=items.filter(item=>item.id==='eo-menu-quit');
++ const called=[],items=all(template(platform,name=>()=>called.push(name),key=>key==='quit'?'Quitter':key)),commands=items.filter(item=>item.id==='eo-menu-quit');
+  assert.equal(commands.length,1);const item=commands[0];
+  assert.equal(item.role,undefined,'A built-in role ignores click and loses trusted user provenance');
+  assert.equal(item.accelerator,undefined);assert(item.label.startsWith('Quitter'));
+@@ -12,7 +12,7 @@ for(const platform of ['linux','win32'])test('native '+platform+' Quit uses the
+ });
+ 
+ test('macOS retains the built-in Quit role and native behavior',()=>{
+- const items=all(template('darwin',()=>()=>{},()=>{}));
++ const items=all(template('darwin',()=>()=>{}));
+  assert.deepEqual(items.filter(item=>item.role==='quit'),[{role:'quit'}]);
+  assert(!items.some(item=>item.id==='eo-menu-quit'));
+ });

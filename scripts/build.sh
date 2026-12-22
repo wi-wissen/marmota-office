@@ -6,7 +6,7 @@
 #   scripts/build.sh package <target>  linux | windows (electron-builder; run it on that system)
 #
 # The interface (web-apps) and the desktop shell are built from source. Everything we do not change
-# (editor engines, converter, fonts, dictionaries, help) comes from the official ElixirOffice release
+# (editor engines, converter, fonts, dictionaries) comes from the official ElixirOffice release
 # named in upstream.json, checked by its SHA-256.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
