@@ -15,7 +15,6 @@ const write = (file, text) => { mkdirSync(dirname(join(dist, file)), { recursive
 const { release } = JSON.parse(read('config.json'));
 const codes = ['en', 'de', 'fr'];
 const texts = Object.fromEntries(codes.map(code => [code, JSON.parse(read(`lang/${code}.json`))]));
-const heights = { presenter: 1120 }; // of the 2080 px wide screenshots, 1299 if not listed
 
 // Sends visitors of the English page to their language, unless they came from a page of this site or chose one.
 const redirect = `<script>(function(){try{if(document.referrer.indexOf(location.origin+'/')===0)return;var l;try{l=localStorage.getItem('language')}catch(e){}
@@ -23,13 +22,18 @@ l=l||(navigator.languages&&navigator.languages[0]||navigator.language||'').slice
 if(l==='de'||l==='fr')location.replace('/'+l+'/'+location.search+location.hash)}catch(e){}})()</script>`;
 const remember = `<script>document.querySelector('.languages').addEventListener('click',function(e){var a=e.target.closest('a');try{if(a)localStorage.setItem('language',a.lang)}catch(e){}})</script>`;
 
+// Fetches a hidden screenshot as soon as its program is pointed at or focused; without a mouse shortly after the page is ready.
+const fetchEarly = `<script>(function(){function get(id){document.querySelectorAll('.pane.'+id+' img[loading]').forEach(function(i){i.loading='eager';new Image().src=i.currentSrc||i.src})}
+document.querySelectorAll('.pick span').forEach(function(s){var id=s.querySelector('input').id;['pointerenter','focusin'].forEach(function(n){s.addEventListener(n,function(){get(id)},{once:true})})});
+if(matchMedia('(hover: none)').matches)addEventListener('load',function(){setTimeout(function(){document.querySelectorAll('.pick input').forEach(function(i){get(i.id)})},800)})})()</script>`;
+
 const icons = `<link rel="icon" href="/assets/icons/suite.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-96.png" type="image/png" sizes="96x96">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">`;
 
 const shot = (code, t, { image, alt, caption }, first) => {
-  const file = `/assets/screenshots/${image}-${code}`, height = heights[image] ?? 1299;
-  return `<figure><a href="${file}-2080.webp" title="${t.enlarge}"><img src="${file}-1040.webp" srcset="${file}-1040.webp 1040w, ${file}-2080.webp 2080w" sizes="(max-width: 1080px) 96vw, 1040px" width="2080" height="${height}" alt="${alt}"${first ? '' : ' loading="lazy"'}></a>${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
+  const file = `/assets/screenshots/${image}-${code}`;
+  return `<figure><a href="${file}-2080.webp" title="${t.enlarge}"><img src="${file}-1040.webp" srcset="${file}-1040.webp 1040w, ${file}-2080.webp 2080w" sizes="(max-width: 1080px) 96vw, 1040px" width="2080" height="1299" alt="${alt}"${first ? '' : ' loading="lazy"'}></a>${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
 };
 
 const page = code => {
@@ -82,6 +86,7 @@ ${t.sections.map(s => `<section class="about"><h2>${s.title}</h2><div>${s.text.m
 </main>
 <footer><p>${t.legal}</p></footer>
 ${remember}
+${fetchEarly}
 </body>
 </html>
 `;

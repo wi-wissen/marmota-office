@@ -32,8 +32,7 @@
       "name": "Presentations",
       "text": "Design slides and present them.",
       "shots": [
-        { "image": "presentations", "alt": "A presentation about marmots. The slides are on the left, the selected slide shows the four seasons." },
-        { "image": "presenter", "alt": "Presenter View with the current slide, the next slide, notes, a timer and tools.", "caption": "Presenter View shows the current slide, the next one, your notes and the time. With a second display, the audience sees only the slide." }
+        { "image": "presentations", "alt": "A presentation about marmots. The slides are on the left, the selected slide shows the four seasons." }
       ]
     }
   },
@@ -45,7 +44,7 @@
         "Documents are blue, spreadsheets green and presentations orange, so you can see at once where you are.",
         "Files in .docx, .xlsx and .pptx format open directly.",
         "AI stays out of sight until you set up a service of your own in the options.",
-        "Marmota Office is developed with teaching in mind, but it is just as useful elsewhere."
+        "In a slide show you see the next slide, your notes and the time. With a second display, the audience sees only the slide."
       ]
     },
     {

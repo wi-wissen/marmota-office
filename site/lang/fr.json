@@ -32,8 +32,7 @@
       "name": "Présentations",
       "text": "Créer des diapositives et les présenter.",
       "shots": [
-        { "image": "presentations", "alt": "Une présentation sur les marmottes. Les diapositives sont à gauche, celle qui est sélectionnée montre les quatre saisons." },
-        { "image": "presenter", "alt": "Le mode Présentateur avec la diapositive actuelle, la suivante, les notes, un chronomètre et des outils.", "caption": "Le mode Présentateur montre la diapositive actuelle, la suivante, vos notes et le temps écoulé. Avec un second écran, le public ne voit que la diapositive." }
+        { "image": "presentations", "alt": "Une présentation sur les marmottes. Les diapositives sont à gauche, celle qui est sélectionnée montre les quatre saisons." }
       ]
     }
   },
@@ -45,7 +44,7 @@
         "Les documents sont en bleu, les feuilles de calcul en vert et les présentations en orange. Vous voyez tout de suite où vous êtes.",
         "Les fichiers .docx, .xlsx et .pptx s’ouvrent directement.",
         "L’IA reste invisible tant que vous n’avez pas configuré vous-même un service dans les options.",
-        "Marmota Office est développé en pensant à l’enseignement, mais il convient tout aussi bien ailleurs."
+        "Pendant un diaporama, vous voyez la diapositive suivante, vos notes et le temps. Avec un deuxième écran, le public ne voit que la diapositive."
       ]
     },
     {

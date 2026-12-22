@@ -32,8 +32,7 @@
       "name": "Präsentationen",
       "text": "Folien gestalten und zeigen.",
       "shots": [
-        { "image": "presentations", "alt": "Eine Präsentation über Murmeltiere. Links stehen die Folien, die ausgewählte Folie zeigt die vier Jahreszeiten." },
-        { "image": "presenter", "alt": "Die Referentenansicht mit aktueller Folie, nächster Folie, Notizen, Uhr und Werkzeugen.", "caption": "Die Referentenansicht zeigt dir die aktuelle Folie, die nächste, deine Notizen und die Zeit. Mit einem zweiten Bildschirm sieht das Publikum nur die Folie." }
+        { "image": "presentations", "alt": "Eine Präsentation über Murmeltiere. Links stehen die Folien, die ausgewählte Folie zeigt die vier Jahreszeiten." }
       ]
     }
   },
@@ -46,7 +45,7 @@
         "Dateien in den Formaten .docx, .xlsx und .pptx öffnest du direkt.",
         "Auf Deutsch steht F für fett und K für kursiv.",
         "KI bleibt unsichtbar, bis du in den Optionen selbst einen Dienst einrichtest.",
-        "Marmota Office entsteht mit Blick auf den Unterricht, passt aber genauso gut an andere Orte."
+        "Beim Präsentieren siehst du die nächste Folie, deine Notizen und die Zeit. Mit einem zweiten Bildschirm sieht das Publikum nur die Folie."
       ]
     },
     {
