@@ -10,13 +10,19 @@ Marmota Office is a small fork of [ElixirOffice](https://github.com/leag1234/eli
 
 ## What is different here
 
-- The title bar is part of the window on Linux and Windows, with save, undo and search in it.
-- Presenter View has the layout PowerPoint users know: current slide, next slide, notes, timer and tools. With a second display, the slides open there and your notes stay with you.
+- **Three programs instead of one.** Documents, Spreadsheets and Presentations each have their own icon in the app menu and the taskbar, and start with an empty file of their kind. They are named in the language of your system. On Windows, a fourth icon, Marmota Office, opens the start page with your recent files. It is still a single installation.
+- **One window per file,** no tabs. If you prefer tabs, turn them on in the options.
 - Documents are blue, spreadsheets green, presentations orange.
+- The title bar is part of the window on Linux and Windows, with save, undo and search in it.
+- The ribbon folds step by step when the window gets narrow, and shows extra tabs for what you have selected.
+- Presenter View has the layout PowerPoint users know: current slide, next slide, notes, timer and tools. With a second display, the slides open there and your notes stay with you, also under Wayland.
+- Slides play video and sound. YouTube videos can be added too; they are stored in the file the way PowerPoint does it.
+- Presentations show the fonts embedded in them, and a free font stands in for Aptos.
 - The toolbar icons come from LibreOffice (Colibre). In German, bold and italic carry F and K.
 - AI stays out of sight until you enter a service of your own in the options.
+- Macros never run. The app tells you when a file contains some.
 - Switches that do nothing for local files are gone, such as AutoSave.
-- Marmota Office does not look for updates by itself. Flatpak will do that.
+- The app contacts nobody by itself. On Windows it asks once whether it may look for new versions; on Linux, updates are up to Flatpak.
 
 ## Where it comes from
 
