@@ -6,7 +6,7 @@ A free office suite that feels familiar: documents, spreadsheets and presentatio
 
 Marmota Office is a small fork of [ElixirOffice](https://github.com/leag1234/elixiroffice). Read there what the suite can do, which formats it opens and how its parts fit together. This page only covers what we do differently.
 
-**Status:** 0.1.0 is the first release. Get it from the [releases](https://github.com/wi-wissen/marmota-office/releases/latest); a Flatpak from [FlatPark](https://flatpark.org) is on its way.
+**Status:** early, but usable. Get the current version from the [releases](https://github.com/wi-wissen/marmota-office/releases/latest); a Flatpak from [FlatPark](https://flatpark.org) is on its way.
 
 ## What is different here
 
@@ -15,8 +15,10 @@ Marmota Office is a small fork of [ElixirOffice](https://github.com/leag1234/eli
 - Documents are blue, spreadsheets green, presentations orange.
 - The title bar is part of the window on Linux and Windows, with save, undo and search in it.
 - The ribbon folds step by step when the window gets narrow, and shows extra tabs for what you have selected.
+- Small floating toolbars appear next to the pointer when you select text, also inside a spreadsheet cell, and on a right-click. In presentations, shapes and pictures have their own.
 - Presenter View has the layout PowerPoint users know: current slide, next slide, notes, timer and tools. With a second display, the slides open there and your notes stay with you, also under Wayland.
 - Slides play video and sound. YouTube videos can be added too; they are stored in the file the way PowerPoint does it.
+- Files open with the fonts installed on your computer right away, once the app has listed them after its first start.
 - Presentations show the fonts embedded in them, and a free font stands in for Aptos.
 - The toolbar icons come from LibreOffice (Colibre). In German, bold and italic carry F and K.
 - AI stays out of sight until you enter a service of your own in the options.

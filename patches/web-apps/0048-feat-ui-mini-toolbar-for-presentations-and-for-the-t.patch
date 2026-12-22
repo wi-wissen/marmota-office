@@ -1,0 +1,737 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:24:31 +0000
+Subject: [PATCH] feat(ui): mini toolbar for presentations and for the text of
+ a cell
+
+---
+ .../main/lib/component/ShapeStylesRibbon.js   |   5 +-
+ .../common/main/lib/util/MiniToolbarFollow.js |  66 ++++
+ apps/presentationeditor/main/app.js           |   2 +
+ .../main/app/elixir-slide/MiniToolbar.js      | 295 ++++++++++++++++++
+ apps/presentationeditor/main/locale/de.json   |   5 +
+ apps/presentationeditor/main/locale/en.json   |   5 +
+ apps/presentationeditor/main/locale/es.json   |   5 +
+ apps/presentationeditor/main/locale/fr.json   |   5 +
+ apps/presentationeditor/main/locale/it.json   |   5 +
+ apps/presentationeditor/main/locale/ja.json   |   5 +
+ apps/presentationeditor/main/locale/nl.json   |   5 +
+ apps/presentationeditor/main/locale/pl.json   |   5 +
+ .../presentationeditor/main/locale/pt-pt.json |   5 +
+ apps/presentationeditor/main/locale/pt.json   |   5 +
+ apps/presentationeditor/main/locale/ru.json   |   5 +
+ apps/presentationeditor/main/locale/zh.json   |   5 +
+ .../main/app/controller/ExcelMiniToolbar.js   |  47 ++-
+ 17 files changed, 461 insertions(+), 14 deletions(-)
+ create mode 100644 apps/common/main/lib/util/MiniToolbarFollow.js
+ create mode 100644 apps/presentationeditor/main/app/elixir-slide/MiniToolbar.js
+
+diff --git a/apps/common/main/lib/component/ShapeStylesRibbon.js b/apps/common/main/lib/component/ShapeStylesRibbon.js
+index f2139ad6..c0aa6762 100644
+--- a/apps/common/main/lib/component/ShapeStylesRibbon.js
++++ b/apps/common/main/lib/component/ShapeStylesRibbon.js
+@@ -9,6 +9,7 @@
+  *   new Common.UI.ShapeStylesRibbon({
+  *       lock:  lock list of the control,
+  *       tip:   text of the arrow,
++ *       button: options of the arrow, for a place that shows a button alone
+  *       api:   fn()       the editor
+  *       apply: fn(fill)   fill(asc_CShapeProperty) sets the properties, the host applies them to the selection
+  *   })
+@@ -65,10 +66,10 @@ define([
+             this.menu = new Common.UI.Menu({cls: 'elx-shape-styles-menu', items: [
+                 {template: _.template('<div class="elx-ss-grid"></div>'), stopPropagation: true}
+             ]});
+-            this.btnMore = new Common.UI.Button({
++            this.btnMore = new Common.UI.Button(_.extend({
+                 parentEl: this.$el.find('.elx-ss-more'), cls: 'btn-toolbar', caption: ' ', hint: this.options.tip, menu: this.menu,
+                 dataHint: '1', dataHintDirection: 'bottom', dataHintOffset: 'small'
+-            });
++            }, this.options.button));
+             this.menu.on('show:before', function (menu) {
+                 // the element of the menu exists only once the button has drawn it
+                 menu.$el.find('.elx-ss-grid').html(me.swatches(STYLES.length)).off('click').on('click', '.elx-ss', pick);
+diff --git a/apps/common/main/lib/util/MiniToolbarFollow.js b/apps/common/main/lib/util/MiniToolbarFollow.js
+new file mode 100644
+index 00000000..24ee8cb3
+--- /dev/null
++++ b/apps/common/main/lib/util/MiniToolbarFollow.js
+@@ -0,0 +1,66 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Marmota Office contributors
++ * SPDX-License-Identifier: AGPL-3.0-only
++ *
++ * The mini toolbar of the presentation and the spreadsheet editor at the mouse, like that of the document
++ * editor: it appears above the pointer once text was selected with the mouse, and fades as the pointer leaves.
++ */
++define([], function () {
++    'use strict';
++
++    var FADE_DISTANCE = 150;   // px: gone beyond this distance from the pointer
++    var NEAR_DISTANCE = 60;    // px: fully opaque up to this distance
++
++    window.Common = window.Common || {};
++    Common.UI = Common.UI || {};
++
++    // options: selected(x, y): the mouse was released in the document; isMenuOpen(); isOwn(element); hide()
++    Common.UI.MiniToolbarFollow = function ($el, options) {
++        var down = false, following = false;
++
++        var place = function (left, top) {
++            var maxLeft = Common.Utils.innerWidth() - $el.outerWidth() - 4, maxTop = Common.Utils.innerHeight() - $el.outerHeight() - 4;
++            $el.css({left: Math.max(4, Math.min(left, maxLeft)), top: Math.max(4, Math.min(top, maxTop)), opacity: 1});
++        };
++        // the editor captures the pointer while selecting: listen on the window, before it
++        window.addEventListener('pointerdown', function (e) {
++            down = e.button === 0 && !!$(e.target).closest('#editor_sdk').length;
++        }, true);
++        window.addEventListener('pointerup', function (e) {
++            if (e.button !== 0 || !down) return;
++            down = false;
++            var x = e.pageX, y = e.pageY;
++            setTimeout(function () { options.selected(x, y); }, 30); // the editor updates the selection first
++        }, true);
++        // the editor keeps the keys it handles for itself
++        window.addEventListener('keydown', function (e) {
++            $el.hasClass('visible') && !options.isOwn(e.target) && options.hide();
++        }, true);
++        window.addEventListener('pointermove', function (e) {
++            if (!following || !$el.hasClass('visible')) return;
++            var off = $el.offset(), x = e.pageX, y = e.pageY;
++            var dx = Math.max(off.left - x, 0, x - (off.left + $el.outerWidth())), dy = Math.max(off.top - y, 0, y - (off.top + $el.outerHeight()));
++            var d = Math.sqrt(dx * dx + dy * dy);
++            if (d <= NEAR_DISTANCE || options.isMenuOpen()) $el.css('opacity', 1);
++            else if (d > FADE_DISTANCE) options.hide();
++            else $el.css('opacity', Math.max(0.1, 1 - (d - NEAR_DISTANCE) / (FADE_DISTANCE - NEAR_DISTANCE)));
++        }, true);
++
++        return {
++            atPointer: function (x, y) {
++                following = true;
++                $el.addClass('visible');
++                var top = y - $el.outerHeight() - 18;
++                if (top < $('#editor_sdk').offset().top + 4) top = y + 22; // no room above
++                place(x - 24, top);
++            },
++            aboveMenu: function ($menu) {
++                following = false;
++                $el.addClass('visible');
++                var off = $menu.offset(), top = off.top - $el.outerHeight() - 6;
++                if (top < 4) top = off.top + $menu.outerHeight() + 6;
++                place(off.left, top);
++            }
++        };
++    };
++});
+diff --git a/apps/presentationeditor/main/app.js b/apps/presentationeditor/main/app.js
+index bb78b7f4..96c3cbd1 100644
+--- a/apps/presentationeditor/main/app.js
++++ b/apps/presentationeditor/main/app.js
+@@ -178,6 +178,7 @@ require([
+             ,'SlideShortcuts'
+             ,'SlidePanes'
+             ,'SlideSections'
++            ,'SlideMiniToolbar'
+             ,'PowerPointKeyTips'
+             ,'PowerPointScreenTips'
+         ]
+@@ -240,6 +241,7 @@ require([
+             ,'presentationeditor/main/app/elixir-slide/Sorter'
+             ,'presentationeditor/main/app/elixir-slide/Panes'
+             ,'presentationeditor/main/app/elixir-slide/Sections'
++            ,'presentationeditor/main/app/elixir-slide/MiniToolbar'
+             ,'presentationeditor/main/app/elixir-slide/KeyTips'
+             ,'presentationeditor/main/app/elixir-slide/ScreenTips'
+         ], function() {
+diff --git a/apps/presentationeditor/main/app/elixir-slide/MiniToolbar.js b/apps/presentationeditor/main/app/elixir-slide/MiniToolbar.js
+new file mode 100644
+index 00000000..da92b532
+--- /dev/null
++++ b/apps/presentationeditor/main/app/elixir-slide/MiniToolbar.js
+@@ -0,0 +1,295 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Marmota Office contributors
++ * SPDX-License-Identifier: AGPL-3.0-only
++ *
++ * PE.Controllers.SlideMiniToolbar: PowerPoint's mini toolbar, shown when text was selected with the mouse and
++ * above the context menu of text and tables:
++ *   Font, Size, Grow Font, Shrink Font, Decrease / Increase Indent
++ *   Bold, Italic, Underline, Left, Center, Right, Highlight, Font Color, Format Painter; New Comment.
++ * Above the context menu of a shape: Styles, Fill, Outline; New Comment, of a picture: Border, Crop; New Comment.
++ * Every command goes through the ribbon control it mirrors. Styled like the document editor's (interact.less).
++ */
++define([
++    'core',
++    'common/main/lib/component/Button',
++    'common/main/lib/component/ColorButton',
++    'common/main/lib/component/ComboBoxFonts',
++    'common/main/lib/component/ThemeColorPalette',
++    'common/main/lib/component/ShapeStylesRibbon',
++    'common/main/lib/util/MiniToolbarFollow'
++], function () {
++    'use strict';
++
++    PE.Controllers.SlideMiniToolbar = Backbone.Controller.extend(_.extend({
++        initialize: function () {
++            Common.NotificationCenter.on('app:ready', _.bind(this.onAppReady, this));
++        },
++
++        onAppReady: function (mode) {
++            this.mode = mode;
++            if (!mode || !mode.isEdit) return;
++            var me = this;
++            this.api = this.getApplication().getController('Viewport').getApi();
++            this.tbc = this.getApplication().getController('Toolbar');
++            this.tb = this.tbc && this.tbc.toolbar;
++            if (!this.api || !this.tb) return;
++            this.render();
++            this.follow = Common.UI.MiniToolbarFollow(this.$el, {
++                selected: function (x, y) {
++                    if (!me.canShow() || me.tb.btnBold.isDisabled() || !me.isTextSelected()) return me.hide();
++                    me.setMode('text');
++                    me.syncState();
++                    me.follow.atPointer(x, y);
++                },
++                isMenuOpen: _.bind(this.isMenuOpen, this),
++                isOwn: _.bind(this.isOwn, this),
++                hide: function () { me.hide(true); }
++            });
++            $(document).on('mousedown', function (e) {
++                me.interacting = me.isOwn(e.target);
++                me.interacting || me.hide(true);
++            });
++            document.addEventListener('wheel', function (e) { me.isOwn(e.target) || me.hide(true); }, {capture: true, passive: true});
++            Common.NotificationCenter.on('window:resize', function () { me.hide(true); });
++            this.api.asc_registerCallback('asc_onContextMenu', _.bind(this.onContextMenu, this));
++            // what the ribbon shows for the selection arrives a little later
++            var timer, later = function () {
++                clearTimeout(timer);
++                timer = setTimeout(function () { me.$el.hasClass('visible') && me.syncState(); }, 160);
++            };
++            Common.NotificationCenter.on('fonts:change', later);
++            _.each(['asc_onFontSize', 'asc_onBold', 'asc_onItalic', 'asc_onUnderline', 'asc_onPrAlign', 'asc_onTextColor'], function (name) {
++                me.api.asc_registerCallback(name, later);
++            });
++        },
++
++        render: function () {
++            var me = this, tb = this.tb, api = this.api, T = PE.Views.Toolbar.prototype;
++            var slots = function (names) { return _.map(names, function (n) { return '<span class="mini-slot" id="mini-' + n + '"></span>'; }).join(''); };
++            var $el = this.$el = $('<div id="mini-toolbar" class="mini-toolbar" role="toolbar" aria-label="' + Common.Utils.String.htmlEncode(this.textMiniToolbar) + '"><div class="mini-body"><div class="mini-main">' +
++                '<div class="mini-row">' + slots(['font-name', 'font-size', 'grow', 'shrink', 'outdent', 'indent']) + '</div>' +
++                '<div class="mini-row">' + slots(['bold', 'italic', 'underline', 'left', 'center', 'right', 'highlight', 'fontcolor', 'painter']) + '</div>' +
++                '</div><div class="mini-object">' + slots(['shape-style', 'shape-fill', 'shape-line', 'picture-line', 'picture-crop']) +
++                '</div><div class="mini-side">' + slots(['comment']) + '</div></div></div>');
++            $(document.body).append($el);
++
++            var button = function (slot, icon, hint, onClick, options) {
++                var b = new Common.UI.Button(_.extend({parentEl: $el.find('#mini-' + slot), cls: 'btn-toolbar', iconCls: 'toolbar__icon ' + icon, hint: hint}, options));
++                b.on('click', onClick);
++                return b;
++            };
++            // a button that does what a button of the ribbon does
++            var twin = function (slot, icon, src) {
++                var toggles = !!src.options.enableToggle, b = button(slot, icon, src.options.hint || src.btnEl && src.btnEl.attr('data-original-title') || '', function () {
++                    if (src.isDisabled()) return;
++                    toggles && src.toggle(b.pressed, true);
++                    src.trigger('click', src, {});
++                    me.afterCommand();
++                }, {enableToggle: toggles});
++                b._src = src;
++                return b;
++            };
++
++            this.cmbFontName = new Common.UI.ComboBoxFonts({
++                el: $el.find('#mini-font-name'), cls: 'input-group-nr', menuCls: 'scrollable-menu', menuStyle: 'min-width: 325px;',
++                hint: T.tipFontName, store: tb.cmbFontName.store, recent: 0
++            });
++            this.cmbFontName.shareSprite && this.cmbFontName.shareSprite(tb.cmbFontName);
++            this.cmbFontSize = new Common.UI.ComboBox({
++                el: $el.find('#mini-font-size'), cls: 'input-group-nr', menuCls: 'scrollable-menu', menuStyle: 'min-width: 55px;max-height: 300px;',
++                hint: T.tipFontSize, data: tb.cmbFontSize.store.toJSON()
++            });
++            this.cmbFontName.on('selected', function (combo, record) { me.tbc.onFontNameSelect(combo, record); me.afterCommand(); });
++            this.cmbFontSize.on('selected', function (combo, record) { me.tbc.onFontSizeSelect(combo, record); me.afterCommand(); });
++            this.cmbFontSize.on('changed:after', function (combo, record) {
++                var size = Common.Utils.String.parseFloat(record.value);
++                size > 0 && api.put_TextPrFontSize(Math.min(size, 300));
++                me.afterCommand();
++            });
++
++            this.twins = [
++                twin('grow', 'btn-incfont', tb.btnIncFontSize), twin('shrink', 'btn-decfont', tb.btnDecFontSize),
++                twin('outdent', 'btn-decoffset', tb.btnDecLeftOffset), twin('indent', 'btn-incoffset', tb.btnIncLeftOffset),
++                twin('bold', 'btn-bold', tb.btnBold), twin('italic', 'btn-italic', tb.btnItalic), twin('underline', 'btn-underline', tb.btnUnderline)
++            ];
++            this.aligns = _.map([['left', 1, T.tipLeft || T.textAlignLeft], ['center', 2, T.tipCenter || T.textAlignCenter], ['right', 0, T.tipRight || T.textAlignRight]], function (a) {
++                var b = button(a[0], 'btn-align-' + a[0], a[2], function () {
++                    api.put_PrAlign(b.pressed ? a[1] : 1);
++                    me.afterCommand();
++                }, {enableToggle: true});
++                b._align = a[1];
++                return b;
++            });
++
++            this.btnHighlight = new Common.UI.ButtonColored({
++                parentEl: $el.find('#mini-highlight'), cls: 'btn-toolbar', iconCls: 'toolbar__icon btn-highlight', hint: T.tipHighlightColor, split: true,
++                menu: new Common.UI.Menu({style: 'min-width: 100px;', items: [
++                    {template: _.template('<div id="mini-menu-highlight" style="width: 145px; display: inline-block;" class="palette-large"></div>')},
++                    {caption: '--'},
++                    {caption: T.strMenuNoFill, value: 'transparent'}
++                ]})
++            });
++            var highlight = function (color) {
++                me.tbc._setMarkerColor(color, 'menu');
++                color !== 'transparent' && me.btnHighlight.setColor(color);
++                me.afterCommand();
++            };
++            this.btnHighlight.setColor(tb.btnHighlightColor.currentColor || 'FFFF00');
++            this.btnHighlight.on('click', function () { highlight(tb.btnHighlightColor.currentColor || 'FFFF00'); });
++            this.btnHighlight.menu.on('item:click', function (menu, item) { item.value === 'transparent' && highlight('transparent'); });
++            this.btnHighlight.menu.on('show:after', function () {
++                if (me.highlightPicker) return;
++                me.highlightPicker = new Common.UI.ThemeColorPalette({
++                    el: $('#mini-menu-highlight'), value: 'FFFF00', dynamiccolors: 0, themecolors: 0, effects: 0, columns: 4,
++                    colors: ['FFFF00', '00FF00', '00FFFF', 'FF00FF', '0000FF', 'FF0000', '00008B', '008B8B',
++                        '006400', '800080', '8B0000', '808000', 'FFFFFF', 'D3D3D3', 'A9A9A9', '000000']
++                });
++                me.highlightPicker.on('select', function (picker, color) { highlight(color); });
++            });
++
++            this.btnFontColor = new Common.UI.ButtonColored({
++                parentEl: $el.find('#mini-fontcolor'), cls: 'btn-toolbar', iconCls: 'toolbar__icon btn-fontcolor', hint: T.tipFontColor, split: true, menu: true
++            });
++            this.btnFontColor.setMenu();
++            this.btnFontColor.menu.on('show:after', function () {
++                me.btnFontColor.getPicker().updateColors(Common.Utils.ThemeColor.getEffectColors(), Common.Utils.ThemeColor.getStandartColors());
++            });
++            this.btnFontColor.on('click', function () { me.tbc.onBtnFontColor(); me.afterCommand(); });
++            this.btnFontColor.on('color:select', function (btn, color) { me.tbc.onSelectFontColor(btn, color); me.afterCommand(); });
++
++            this.renderObject();
++
++            // stays on in the ribbon until the format was applied
++            this.btnPainter = button('painter', 'btn-copystyle', T.tipCopyStyle, function () { tb.btnCopyStyle.isDisabled() || tb.btnCopyStyle.toggle(true); me.hide(true); });
++            this.btnComment = button('comment', 'btn-big-add-comment', '', function () {
++                me.hide(true);
++                me.getApplication().getController('DocumentHolder').addComment();
++            }, {cls: 'btn-toolbar x-huge icon-top', caption: this.textNewComment});
++            if (!((this.mode.canCoAuthoring || this.mode.canLocalComments) && this.mode.canComments)) $el.find('.mini-side').hide();
++        },
++
++        // the commands of the contextual tabs Shape Format and Picture Format
++        renderObject: function () {
++            var me = this, $el = this.$el, tabs = this.tabs = this.getApplication().getController('SlideContextTabs'), S = PE.Views.SlideContextTabs.prototype;
++            this.shapeStyles = new Common.UI.ShapeStylesRibbon({
++                api: function () { return me.api; },
++                apply: function (fill) { var props = new Asc.asc_CShapeProperty(); fill(props); me.api.ShapeApply(props); me.afterCommand(); },
++                button: {cls: 'btn-toolbar x-huge icon-top', iconCls: 'toolbar__icon btn-elx-shape-style', caption: this.textStyles, hint: ''}
++            }).render($el.find('#mini-shape-style'));
++            var colored = function (slot, icon, caption, color, use, more) {
++                var b = new Common.UI.ButtonColored(_.extend({
++                    parentEl: $el.find('#mini-' + slot), cls: 'btn-toolbar x-huge icon-top', iconCls: 'toolbar__icon ' + icon, caption: caption,
++                    split: true, menu: true, transparent: true
++                }, more));
++                b.setMenu();
++                b.setColor(color);
++                b.currentColor = color;
++                b.menu.on('show:after', function () {
++                    b.getPicker().updateColors(Common.Utils.ThemeColor.getEffectColors(), Common.Utils.ThemeColor.getStandartColors());
++                });
++                b.on('click', function () { use(b.currentColor); me.afterCommand(); });
++                b.on('color:select', function (btn, c) {
++                    b.currentColor = c;
++                    b.setColor(c.color || c);
++                    use(c);
++                    me.afterCommand();
++                });
++                return b;
++            };
++            var stroke = function (c) { tabs.applyShapeStroke(c); };
++            this.colorButtons = [
++                colored('shape-fill', 'btn-elx-shape-fill', this.textFill, 'FFC000', function (c) { tabs.applyShapeFill(c); }),
++                colored('shape-line', 'btn-elx-shape-outline', this.textOutline, '4472C4', stroke),
++                colored('picture-line', 'btn-elx-shape-outline', S.txtPictureBorder, '4472C4', stroke)
++            ];
++            new Common.UI.Button({parentEl: $el.find('#mini-picture-crop'), cls: 'btn-toolbar x-huge icon-top', iconCls: 'toolbar__icon btn-elx-crop', caption: S.txtCrop})
++                .on('click', function () { me.hide(true); Common.UI.Menu.Manager.hideAll(); tabs.crop(0); });
++        },
++
++        // text, shape or picture
++        setMode: function (mode) {
++            this.$el.toggleClass('mini-of-shape', mode === 'shape').toggleClass('mini-of-picture', mode === 'picture');
++        },
++
++        ownMenus: function () {
++            return _.pluck(this.colorButtons, 'menu').concat(this.shapeStyles.menu, this.btnHighlight.menu, this.btnFontColor.menu, this.cmbFontName, this.cmbFontSize);
++        },
++
++        isOwn: function (el) {
++            return this.$el[0].contains(el) || _.some(this.ownMenus(), function (m) { return m && m.cmpEl && m.cmpEl[0] && m.cmpEl[0].contains(el); });
++        },
++
++        isMenuOpen: function () {
++            return _.some(this.ownMenus(), function (m) { return m && (m.isMenuOpen ? m.isMenuOpen() : m.isVisible()); });
++        },
++
++        afterCommand: function () {
++            var me = this;
++            Common.UI.Menu.Manager.hideAll();
++            _.defer(function () { me.syncState(); });
++        },
++
++        syncState: function () {
++            var tb = this.tb, color = tb.btnFontColor.currentColor;
++            // what the ribbon shows (its getValue() keeps the last record picked there)
++            this.cmbFontName.setValue(tb.cmbFontName.getRawValue());
++            this.cmbFontSize.setValue(tb.cmbFontSize.getRawValue());
++            _.each(this.twins, function (b) {
++                b.setDisabled(!!b._src.isDisabled());
++                b.options.enableToggle && b.toggle(!!b._src.pressed, true);
++            });
++            var checked = _.find(tb.btnHorizontalAlign.menu.items, function (item) { return item.checked; });
++            _.each(this.aligns, function (b) { b.toggle(!!checked && checked.value === b._align, true); });
++            color && this.btnFontColor.setColor(typeof color === 'object' ? color.color : color);
++        },
++
++        // the text with the cursor in it
++        textContent: function () {
++            var doc = this.api.WordControl && this.api.WordControl.m_oLogicDocument,
++                controller = doc && doc.GetCurrentController && doc.GetCurrentController();
++            return controller && controller.getTargetDocContent && controller.getTargetDocContent();
++        },
++
++        // text, not a whole shape or picture
++        isTextSelected: function () {
++            var content = this.textContent();
++            return !!(content && content.IsSelectionUse() && !content.IsSelectionEmpty());
++        },
++
++        canShow: function () {
++            return !Common.Utils.ModalWindow.isVisible() && !$('#file-menu-panel').is(':visible') && !this.tb.btnCopyStyle.pressed;
++        },
++
++        onContextMenu: function () {
++            var me = this;
++            me.interacting = false;
++            setTimeout(function () { // after DocumentHolder has opened its menu
++                if (!Common.localStorage.getBool('eo-minitoolbar-context', true) || !me.canShow()) return;
++                var view = me.getApplication().getController('DocumentHolder').documentHolder, menu = view && view.currentMenu;
++                if (!menu || !menu.isVisible()) return;
++                var object = me.tabs._ctx || {},
++                    mode = menu === view.textMenu || menu === view.tableMenu ? 'text' : menu !== view.pictureMenu ? '' : object.picture ? 'picture' : object.shape ? 'shape' : '';
++                // a click into a shape without text sets the cursor there: still the shape is meant
++                var content = menu === view.textMenu && object.shape && me.textContent();
++                if (content && content.Is_Empty && content.Is_Empty()) mode = 'shape';
++                if (!mode || mode === 'text' && me.tb.btnBold.isDisabled()) return;
++                me.setMode(mode);
++                var $menu = menu.cmpEl.find('> .dropdown-menu').addBack('.dropdown-menu').first();
++                me.syncState();
++                me.follow.aboveMenu($menu.length ? $menu : menu.cmpEl);
++                menu.once('hide:after', function () { _.defer(function () { me.interacting || me.hide(true); }); });
++            }, 20);
++        },
++
++        hide: function (force) {
++            if (!force && this.isMenuOpen()) return;
++            this.$el.removeClass('visible');
++        },
++
++        textMiniToolbar: 'Mini toolbar',
++        textNewComment: 'New Comment',
++        textStyles: 'Styles',
++        textFill: 'Fill',
++        textOutline: 'Outline'
++    }, PE.Controllers.SlideMiniToolbar || {}));
++});
+diff --git a/apps/presentationeditor/main/locale/de.json b/apps/presentationeditor/main/locale/de.json
+index 2f8cb9e9..5569e787 100644
+--- a/apps/presentationeditor/main/locale/de.json
++++ b/apps/presentationeditor/main/locale/de.json
+@@ -1778,6 +1778,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} kann als Sonderzeichen für das Feld \"Ersetzen durch\" nicht verwendet werden.",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>Die Verbindung wurde unterbrochen</b><br>Verbindungsversuch... Bitte Verbindungseinstellungen überprüfen.",
+   "PE.Controllers.Statusbar.zoomText": "Zoom {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Füllung",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Kontur",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Formatvorlage",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Minisymbolleiste",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "Neuer Kommentar",
+   "PE.Controllers.Toolbar.confirmAddFontName": "Die Schriftart, die Sie verwenden wollen, ist auf diesem Gerät nicht verfügbar.<br>Der Textstil wird mit einer der Systemschriften angezeigt, die gespeicherte Schriftart wird verwendet, wenn sie verfügbar ist.<br>Wollen Sie fortsetzen?",
+   "PE.Controllers.Toolbar.helpChartElements": "Schalten Sie die Sichtbarkeit von Diagrammelementen einfach mit mehreren Klicks um.",
+   "PE.Controllers.Toolbar.helpChartElementsHeader": "Anzeige der Diagrammelemente",
+diff --git a/apps/presentationeditor/main/locale/en.json b/apps/presentationeditor/main/locale/en.json
+index cc643412..06979fe3 100644
+--- a/apps/presentationeditor/main/locale/en.json
++++ b/apps/presentationeditor/main/locale/en.json
+@@ -1789,6 +1789,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} is not a valid special character for the Replace With box.",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>Connection is lost</b><br>Trying to connect. Please check connection settings.",
+   "PE.Controllers.Statusbar.zoomText": "Zoom {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Fill",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Outline",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Styles",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Mini toolbar",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "New Comment",
+   "PE.Controllers.Toolbar.confirmAddFontName": "The font you are going to save is not available on the current device.<br>The text style will be displayed using one of the system fonts, the saved font will be used when it is available.<br>Do you want to continue?",
+   "PE.Controllers.Toolbar.helpChartElements": "Easily toggle the visibility of chart elements with several clicks.",
+   "PE.Controllers.Toolbar.helpChartElementsHeader": "Chart elements display",
+diff --git a/apps/presentationeditor/main/locale/es.json b/apps/presentationeditor/main/locale/es.json
+index ae473e6a..7e919d8c 100644
+--- a/apps/presentationeditor/main/locale/es.json
++++ b/apps/presentationeditor/main/locale/es.json
+@@ -1778,6 +1778,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} no es un carácter especial válido para la casilla «Reemplazar con».",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>Se ha perdido la conexión</b><br>Intentando conectar. Por favor, compruebe la configuración de la conexión.",
+   "PE.Controllers.Statusbar.zoomText": "Ampliación {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Relleno",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Contorno",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Estilos",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Minibarra de herramientas",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "Nuevo comentario",
+   "PE.Controllers.Toolbar.confirmAddFontName": "La fuente que va a guardar no está disponible en este dispositivo. <br>El estilo del texto se mostrará usando una de las fuentes encontradas en el dispositivo, la fuente guardada se usará cuando esté disponible.<br>¿Desea continuar?",
+   "PE.Controllers.Toolbar.helpChartElements": "Cambie fácilmente la visibilidad de los elementos del gráfico con unos pocos clics.",
+   "PE.Controllers.Toolbar.helpChartElementsHeader": "Visualización de elementos del gráfico",
+diff --git a/apps/presentationeditor/main/locale/fr.json b/apps/presentationeditor/main/locale/fr.json
+index 0ae3bc35..342359da 100644
+--- a/apps/presentationeditor/main/locale/fr.json
++++ b/apps/presentationeditor/main/locale/fr.json
+@@ -1780,6 +1780,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} n'est pas un caractère spécial valide pour la case Remplacer par.",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>La connexion est perdue</b><br>Tentative de connexion. Veuillez vérifier les paramètres de connexion.",
+   "PE.Controllers.Statusbar.zoomText": "Zoom {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Remplissage",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Contour",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Styles",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Mini barre d'outils",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "Nouveau commentaire",
+   "PE.Controllers.Toolbar.confirmAddFontName": "La police que vous allez enregistrer n'est pas disponible sur l'appareil actuel.<br>Le style du texte sera affiché à l'aide de l'une des polices de système, la police sauvée sera utilisée lorsqu'elle est disponible.<br>Voulez-vous continuer?",
+   "PE.Controllers.Toolbar.helpChartElements": "Basculez facilement la visibilité des éléments de graphique en quelques clics.",
+   "PE.Controllers.Toolbar.helpChartElementsHeader": "Affichage des éléments de graphique",
+diff --git a/apps/presentationeditor/main/locale/it.json b/apps/presentationeditor/main/locale/it.json
+index a25997ce..fc2e7a89 100644
+--- a/apps/presentationeditor/main/locale/it.json
++++ b/apps/presentationeditor/main/locale/it.json
+@@ -1432,6 +1432,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} non è un carattere speciale valido per la casella Sostituire con.",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>Connessione persa</b><br>Tentativo di connessione in corso. Si prega di controllare le impostazioni di connessione.",
+   "PE.Controllers.Statusbar.zoomText": "Zoom {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Riempimento",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Contorno",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Stili",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Barra di formattazione rapida",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "Nuovo commento",
+   "PE.Controllers.Toolbar.confirmAddFontName": "Il carattere che vuoi salvare non è accessibile su questo dispositivo.<br>Lo stile di testo sarà visualizzato usando uno dei caratteri di sistema, il carattere salvato sarà usato quando accessibile.<br>Vuoi continuare?",
+   "PE.Controllers.Toolbar.textAccent": "Accenti",
+   "PE.Controllers.Toolbar.textBracket": "Parentesi",
+diff --git a/apps/presentationeditor/main/locale/ja.json b/apps/presentationeditor/main/locale/ja.json
+index 90698625..3ad60536 100644
+--- a/apps/presentationeditor/main/locale/ja.json
++++ b/apps/presentationeditor/main/locale/ja.json
+@@ -1501,6 +1501,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0}は、「置換」ボックスで有効な特殊文字ではありません",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>接続が切断されました</b><br>接続を試みています。接続設定を確認してください。",
+   "PE.Controllers.Statusbar.zoomText": "ズーム{0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "塗りつぶし",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "枠線",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "スタイル",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "ミニ ツール バー",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "新しいコメント",
+   "PE.Controllers.Toolbar.confirmAddFontName": "保存しようとしているフォントを現在のデバイスで使用することができません。<br>システムフォントを使って、テキストのスタイルが表示されます。利用可能になったとき、保存されたフォントが適用されます。<br>続行しますか。",
+   "PE.Controllers.Toolbar.textAccent": "ダイアクリティカル・マーク",
+   "PE.Controllers.Toolbar.textBracket": "括弧",
+diff --git a/apps/presentationeditor/main/locale/nl.json b/apps/presentationeditor/main/locale/nl.json
+index 7aed61f9..afbeedb2 100644
+--- a/apps/presentationeditor/main/locale/nl.json
++++ b/apps/presentationeditor/main/locale/nl.json
+@@ -1780,6 +1780,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} is geen geldig speciaal teken voor de \"Vervang met\" box.",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>Verbinding verbroken</b><br>Proberen opnieuw te verbinden. Controleer de netwerkinstellingen.",
+   "PE.Controllers.Statusbar.zoomText": "Zoomen {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Opvulling",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Omtrek",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Stijlen",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Minipictogrammenbalk",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "Nieuwe opmerking",
+   "PE.Controllers.Toolbar.confirmAddFontName": "Het lettertype dat u probeert op te slaan, is niet beschikbaar op het huidige apparaat.<br>De tekststijl wordt weergegeven met een van de systeemlettertypen. Het opgeslagen lettertype wordt gebruikt wanneer het beschikbaar is.<br>Wilt u doorgaan?",
+   "PE.Controllers.Toolbar.helpChartElements": "Schakel de zichtbaarheid van grafiekelementen eenvoudig in of uit met een paar klikken.",
+   "PE.Controllers.Toolbar.helpChartElementsHeader": "Weergave van diagram-elementen. ",
+diff --git a/apps/presentationeditor/main/locale/pl.json b/apps/presentationeditor/main/locale/pl.json
+index eb293a2d..2b2fd95b 100644
+--- a/apps/presentationeditor/main/locale/pl.json
++++ b/apps/presentationeditor/main/locale/pl.json
+@@ -1073,6 +1073,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} nie jest prawidłowym znakiem specjalnym dla pola \"Zamień na\".",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>Połączenie zostało utracone</b><br>Trwa próba ponownego połączenia. Sprawdź ustawienia połączenia.",
+   "PE.Controllers.Statusbar.zoomText": "Powiększenie {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Wypełnienie",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Kontur",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Style",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Minipasek narzędzi",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "Nowy komentarz",
+   "PE.Controllers.Toolbar.confirmAddFontName": "Czcionka, którą zamierzasz zapisać, nie jest dostępna na bieżącym urządzeniu.<br>Styl tekstu zostanie wyświetlony przy użyciu jednej z czcionek systemowych, a zapisana czcionka będzie używana, jeśli będzie dostępna.<br>Czy chcesz kontynuować?",
+   "PE.Controllers.Toolbar.textAccent": "Akcenty",
+   "PE.Controllers.Toolbar.textBracket": "Nawiasy",
+diff --git a/apps/presentationeditor/main/locale/pt-pt.json b/apps/presentationeditor/main/locale/pt-pt.json
+index 194300e0..af4db2ac 100644
+--- a/apps/presentationeditor/main/locale/pt-pt.json
++++ b/apps/presentationeditor/main/locale/pt-pt.json
+@@ -1044,6 +1044,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} não é um carácter especial válido para a janela Substituir com.",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>Sem Ligação</b><br>A tentar ligar. Por favor, verifique as definições de ligação.",
+   "PE.Controllers.Statusbar.zoomText": "Ampliação {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Preenchimento",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Contorno",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Estilos",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Minibarra de ferramentas",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "Novo comentário",
+   "PE.Controllers.Toolbar.confirmAddFontName": "O tipo de letra que está prestes a guardar não está disponível no dispositivo atual.<br>O texto será mostrado com um dos tipos de letra do sistema e o tipo de letra guardado será utilizado quando estiver disponível.<br>Continuar?",
+   "PE.Controllers.Toolbar.textAccent": "Destaques",
+   "PE.Controllers.Toolbar.textBracket": "Parênteses",
+diff --git a/apps/presentationeditor/main/locale/pt.json b/apps/presentationeditor/main/locale/pt.json
+index e1b9e479..e24f0c27 100644
+--- a/apps/presentationeditor/main/locale/pt.json
++++ b/apps/presentationeditor/main/locale/pt.json
+@@ -1778,6 +1778,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} não é um caractere especial válido para a caixa Substituir por.",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>A conexão foi perdida</b><br>Tentando conectar. Verifique as configurações de conexão.",
+   "PE.Controllers.Statusbar.zoomText": "Zoom {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Preenchimento",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Contorno",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Estilos",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Minibarra de ferramentas",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "Novo comentário",
+   "PE.Controllers.Toolbar.confirmAddFontName": "The font you are going to save is not available on the current device.<br>The text style will be displayed using one of the device fonts, the saved font will be used when it is available.<br>Do you want to continue?",
+   "PE.Controllers.Toolbar.helpChartElements": "Alterne facilmente a visibilidade dos elementos do gráfico com alguns cliques.",
+   "PE.Controllers.Toolbar.helpChartElementsHeader": "Exibição de elementos do gráfico",
+diff --git a/apps/presentationeditor/main/locale/ru.json b/apps/presentationeditor/main/locale/ru.json
+index 30ba69e1..e6f8a6dd 100644
+--- a/apps/presentationeditor/main/locale/ru.json
++++ b/apps/presentationeditor/main/locale/ru.json
+@@ -1778,6 +1778,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0} нельзя использовать как специальный символ в поле Заменить на.",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>Соединение потеряно</b><br>Попытка подключения. Проверьте настройки подключения.",
+   "PE.Controllers.Statusbar.zoomText": "Масштаб {0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "Заливка",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "Контур",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "Стили",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "Мини-панель инструментов",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "Создать примечание",
+   "PE.Controllers.Toolbar.confirmAddFontName": "Шрифт, который вы хотите сохранить, недоступен на этом устройстве.<br>Стиль текста будет отображаться с помощью одного из системных шрифтов. Сохраненный шрифт будет использоваться, когда он станет доступен.<br>Вы хотите продолжить?",
+   "PE.Controllers.Toolbar.helpChartElements": "Легко переключайте видимость элементов диаграммы несколькими щелчками мыши.",
+   "PE.Controllers.Toolbar.helpChartElementsHeader": "Отображение элементов диаграммы",
+diff --git a/apps/presentationeditor/main/locale/zh.json b/apps/presentationeditor/main/locale/zh.json
+index 546f2157..6fcc07e3 100644
+--- a/apps/presentationeditor/main/locale/zh.json
++++ b/apps/presentationeditor/main/locale/zh.json
+@@ -1778,6 +1778,11 @@
+   "PE.Controllers.Search.warnReplaceString": "{0}不是“替换为”框的有效特殊字符。",
+   "PE.Controllers.Statusbar.textDisconnect": "<b>连接丢失</b><br>正在尝试连接。请检查连接设置。",
+   "PE.Controllers.Statusbar.zoomText": "缩放{0}%",
++  "PE.Controllers.SlideMiniToolbar.textFill": "填充",
++  "PE.Controllers.SlideMiniToolbar.textOutline": "轮廓",
++  "PE.Controllers.SlideMiniToolbar.textStyles": "样式",
++  "PE.Controllers.SlideMiniToolbar.textMiniToolbar": "浮动工具栏",
++  "PE.Controllers.SlideMiniToolbar.textNewComment": "新建批注",
+   "PE.Controllers.Toolbar.confirmAddFontName": "您想要保存的字体在当前设备上不可用。<br>文本的样式将使用系统字体中的一种进行显示，保存的字体将在可用时被调用。<br>您想要继续吗？",
+   "PE.Controllers.Toolbar.helpChartElements": "轻松切换图表元素显示。",
+   "PE.Controllers.Toolbar.helpChartElementsHeader": "显示图表元素",
+diff --git a/apps/spreadsheeteditor/main/app/controller/ExcelMiniToolbar.js b/apps/spreadsheeteditor/main/app/controller/ExcelMiniToolbar.js
+index 2141633a..45292489 100644
+--- a/apps/spreadsheeteditor/main/app/controller/ExcelMiniToolbar.js
++++ b/apps/spreadsheeteditor/main/app/controller/ExcelMiniToolbar.js
+@@ -4,9 +4,12 @@
+  *
+  * SSE.Controllers.ExcelMiniToolbar: Excel's mini toolbar, shown above the
+  * context menu of the cells (right-click), like Excel:
+- *   Font, Size, Grow Font, Shrink Font, Accounting, Percent, Comma, Format Painter
++ *   Font, Size, Grow Font, Shrink Font, Accounting, Percent, Comma, Merge & Center
+  *   Bold, Italic, Center, Fill Color, Font Color, Borders, Increase / Decrease
+- *   Decimal, Merge & Center.
++ *   Decimal, Format Painter.
++ * While a cell is edited, text selected with the mouse gets Excel's small one:
++ *   Font, Size
++ *   Bold, Italic, Font Color, Grow Font, Shrink Font.
+  * Every command goes through the ribbon control it mirrors (same handlers,
+  * locks and undo), so the result is the ribbon's. Styled like the document
+  * editor's mini toolbar (#mini-toolbar, theme interact.less).
+@@ -15,7 +18,8 @@
+ define([
+     'core',
+     'common/main/lib/component/Button',
+-    'common/main/lib/component/ComboBoxFonts'
++    'common/main/lib/component/ComboBoxFonts',
++    'common/main/lib/util/MiniToolbarFollow'
+ ], function () {
+     'use strict';
+ 
+@@ -33,6 +37,17 @@ define([
+             this.tb = this.tbc && this.tbc.toolbar;
+             if (!this.api || !this.tb) return;
+             this.render();
++            this.follow = Common.UI.MiniToolbarFollow(this.$el, {
++                selected: function (x, y) {
++                    if (!me.canShow() || !me.isCellTextSelected()) return;
++                    me.setTextMode(true);
++                    me.syncState();
++                    me.follow.atPointer(x, y);
++                },
++                isMenuOpen: _.bind(this.isMenuOpen, this),
++                isOwn: function (el) { return me.$el[0].contains(el) || me.isOwnMenu(el); },
++                hide: function () { me.hide(true); }
++            });
+             $(document).on('mousedown', function (e) {
+                 if (me.$el && (me.$el[0].contains(e.target) || me.isOwnMenu(e.target))) { me.interacting = true; return; }
+                 me.interacting = false;
+@@ -60,12 +75,12 @@ define([
+                 '<div class="mini-row"><span class="mini-slot" id="mini-font-name"></span><span class="mini-slot" id="mini-font-size"></span>' +
+                 '<span class="mini-slot" id="mini-grow"></span><span class="mini-slot" id="mini-shrink"></span>' +
+                 '<span class="mini-slot" id="mini-accounting"></span><span class="mini-slot" id="mini-percent"></span>' +
+-                '<span class="mini-slot" id="mini-comma"></span><span class="mini-slot" id="mini-painter"></span></div>' +
++                '<span class="mini-slot" id="mini-comma"></span><span class="mini-slot" id="mini-merge"></span></div>' +
+                 '<div class="mini-row"><span class="mini-slot" id="mini-bold"></span><span class="mini-slot" id="mini-italic"></span>' +
+                 '<span class="mini-slot" id="mini-center"></span><span class="mini-slot" id="mini-fill"></span>' +
+                 '<span class="mini-slot" id="mini-fontcolor"></span><span class="mini-slot" id="mini-borders"></span>' +
+                 '<span class="mini-slot" id="mini-incdec"></span><span class="mini-slot" id="mini-decdec"></span>' +
+-                '<span class="mini-slot" id="mini-merge"></span></div>' +
++                '<span class="mini-slot" id="mini-painter"></span></div>' +
+                 '</div>');
+             $(document.body).append($el);
+             this.$el = $el;
+@@ -213,6 +228,19 @@ define([
+             } catch (e) {}
+         },
+ 
++        // while a cell is edited: only what applies to a part of its text
++        setTextMode: function (on) {
++            var $el = this.$el, slot = function (name) { return $el.find('#mini-' + name); };
++            $el.toggleClass('mini-text', on);
++            if (on) slot('fontcolor').after(slot('grow'), slot('shrink'));
++            else slot('font-size').after(slot('grow'), slot('shrink'));
++        },
++
++        isCellTextSelected: function () {
++            var editor = this.api.isCellEdited && this.api.wb && this.api.wb.cellEditor;
++            return !!editor && editor.selectionBegin !== editor.selectionEnd;
++        },
++
+         // File > Options > "Show the Mini Toolbar on right-click" (default on, like Office)
+         isEnabled: function () {
+             return Common.localStorage.getBool('eo-minitoolbar-context', true);
+@@ -235,14 +263,9 @@ define([
+                 if (!menu || !view || menu !== view.ssMenu || !menu.isVisible()) return;
+                 var $menu = menu.cmpEl.find('> .dropdown-menu').addBack('.dropdown-menu').first();
+                 if (!$menu.length) $menu = menu.cmpEl;
+-                var off = $menu.offset();
++                me.setTextMode(false);
+                 me.syncState();
+-                me.$el.addClass('visible').css('opacity', 1);
+-                var w = me.$el.outerWidth(), h = me.$el.outerHeight(),
+-                    top = off.top - h - 6;
+-                // no room above: under the menu
+-                if (top < 4) top = off.top + $menu.outerHeight() + 6;
+-                me.$el.css({left: Math.max(4, Math.min(off.left, Common.Utils.innerWidth() - w - 4)), top: Math.max(4, top)});
++                me.follow.aboveMenu($menu);
+                 // closing the context menu (a command ran, Escape, a click elsewhere) closes the mini toolbar
+                 menu.once('hide:after', function () { _.defer(function () { if (!me.interacting) me.hide(true); }); });
+             }, 30);

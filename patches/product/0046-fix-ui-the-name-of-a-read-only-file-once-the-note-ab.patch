@@ -1,0 +1,181 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:02:53 +0000
+Subject: [PATCH] fix(ui): the name of a read-only file once, the note about
+ AutoRecover in the language of the app
+
+---
+ .../assets/less/overrides/header.less         |  6 +++++
+ desktop/lock-strings.cjs                      |  1 +
+ desktop/renderer.js                           |  4 +--
+ tests/desktop/cancellation-feedback.test.cjs  |  4 +--
+ tools/desktop/i18n-extra.json                 | 27 ++++++++++++-------
+ 5 files changed, 29 insertions(+), 13 deletions(-)
+
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less
+index 0173699..9e6e6d3 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less
+@@ -10,6 +10,12 @@
+   display: none;
+ }
+ 
++// The name of the file is in the title bar of the window
++#rib-doc-name,
++#title-doc-name {
++  display: none !important;
++}
++
+ // Shared sizing override (icons are 24×24 instead of 86×20 text logos)
+ .extra #header-logo {
+   padding: 6px 6px 6px 12px;
+diff --git a/desktop/lock-strings.cjs b/desktop/lock-strings.cjs
+index e0c7a8d..2da4752 100644
+--- a/desktop/lock-strings.cjs
++++ b/desktop/lock-strings.cjs
+@@ -6,6 +6,7 @@ module.exports=Object.freeze({
+  "lockedUnknownUser": "another user",
+  "lockOpenReadOnly": "Open read-only",
+  "lockEditAnyway": "Edit anyway",
++ "passwordRecoveryOff": "AutoRecover is off for this document because it has a password.",
+  "readOnlySuffix": "(Read-only)",
+  "readOnlySave": "This document is open read-only, so the original file was not changed. Use Save As to save a copy."
+ });
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 8f2f8ac..ed003d9 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -34,7 +34,7 @@ let compactChrome,compactMode=false,showQuickAccess=true;
+ let info,operationBusy=false,backstage,recoveryBusy=false,pdfCompatibility,recoveryNotified=false,recoveryFailures=0,feedback,lastOperation,statusOperation;
+ const t=key=>info?.strings[key]||({recoveryFailed:'AutoRecover could not keep a recovery copy. Save your document manually.',pdfRecoveryOff:'AutoRecover is not available for PDF files. Save manually; these settings apply to Office files.'})[key]||key;
+ $('message').querySelector('.eo-message-close').addEventListener('click',()=>{$('message').hidden=true;messageHeight();});
+-const status=(text,operationId)=>{statusOperation=operationId||null;const recovery=controller?.isRecoveryLocked?.()?'AutoRecover is disabled for this session because password protection was used':'';const message=[...new Set([text,recovery,frame?.EOComputerFontWarning].filter(Boolean))].join(' — ');const bar=$('message');if(!message){bar.hidden=true;delete bar.dataset.text;messageHeight();return}if(bar.dataset.text===message)return;bar.dataset.text=message;bar.querySelector('.eo-message-text').textContent=message;bar.hidden=false;messageHeight();};
++const status=(text,operationId)=>{statusOperation=operationId||null;const recovery=controller?.isRecoveryLocked?.()?t('passwordRecoveryOff'):'';const message=[...new Set([text,recovery,frame?.EOComputerFontWarning].filter(Boolean))].join(' — ');const bar=$('message');if(!message){bar.hidden=true;delete bar.dataset.text;messageHeight();return}if(bar.dataset.text===message)return;bar.dataset.text=message;bar.querySelector('.eo-message-text').textContent=message;bar.hidden=false;messageHeight();};
+ function messageHeight(){const bar=$('message');document.body.style.setProperty('--eo-message-height',bar.hidden?'0px':bar.offsetHeight+'px');}
+ let homeRefresh=0;
+ async function refreshHome(view){
+@@ -375,7 +375,7 @@ async function open(selected) {
+         }
+         bytes=await withEmbeddedFonts(bytes);
+         const saved=await nativeWrite(()=>eoDesktop.save(file.token,bytes,savingAs,protection,lastOperation?.id,saveAsTicket),file.token,lastOperation?.id);file.name=saved.name;setDocumentName(saved.name);file.recoveryVersion=saved.recoveryVersion;window.EOLastSave=saved;if(saved.reopen)setTimeout(function again(){if(opening||operationBusy)return void setTimeout(again,200);run(()=>eoDesktop.reopenSaved(file.token))},200);return outputOutcome(saved)},
+-        onProtectionLock:async()=>{const locked=await eoDesktop.passwordLock(file.token);file.recoveryVersion=locked.recoveryVersion;status('AutoRecover is disabled for this session because password protection was used');},
++        onProtectionLock:async()=>{const locked=await eoDesktop.passwordLock(file.token);file.recoveryVersion=locked.recoveryVersion;status(t('passwordRecoveryOff'));},
+         // The converted document is about to be laid out: with the fonts of this computer, if their list is there by now.
+         beforeDocument:async()=>{
+         // A small file is converted before the editor has its font engine.
+diff --git a/tests/desktop/cancellation-feedback.test.cjs b/tests/desktop/cancellation-feedback.test.cjs
+index 29297da..f2e3637 100644
+--- a/tests/desktop/cancellation-feedback.test.cjs
++++ b/tests/desktop/cancellation-feedback.test.cjs
+@@ -13,7 +13,7 @@ function boot(locked=false){
+   eoDesktop:{copySaveDiagnostics:()=>Promise.resolve(true)},
+   EOOfficeAlert:{show:(_document,options)=>alerts.push(options)},
+   window:{EOLocalFailure:'Previous error'},EODesktopErrors:errors,
+-  $:id=>{assert.equal(id,'message');return bar;},
++  $:id=>{assert.equal(id,'message');return bar;},t:key=>require('../../desktop/lock-strings.cjs')[key]||key,
+   controller:{isRecoveryLocked:()=>locked},frame:null,statusOperation:null,file:{name:'Report.docx'},
+   info:{strings:{savePermission:'Public permission error',error:'Public unknown error'}}
+  };
+@@ -40,7 +40,7 @@ for(const [name,error]of [
+ });
+ test('cancellation retains the existing password-protection recovery warning in the message bar',()=>{
+  const h=boot(true);h.fail(Error('Save cancelled'));assert.equal(h.bar.hidden,false);
+- assert.equal(h.text.textContent,'AutoRecover is disabled for this session because password protection was used');
++ assert.equal(h.text.textContent,require('../../desktop/lock-strings.cjs').passwordRecoveryOff);
+  assert.deepEqual(h.heights.at(-1),['--eo-message-height','36px']);assert.equal(h.window.EOLocalFailure,null);assert.equal(h.alerts.length,0);
+ });
+ test('open or unrelated errors never offer stale save diagnostics',()=>{
+diff --git a/tools/desktop/i18n-extra.json b/tools/desktop/i18n-extra.json
+index 35019c2..99d0720 100644
+--- a/tools/desktop/i18n-extra.json
++++ b/tools/desktop/i18n-extra.json
+@@ -200,7 +200,8 @@
+     "opClose": "Close",
+     "openDamaged": "ElixirOffice can't open this file because its contents are damaged or it is not a real document file.",
+     "saveAsPdfPrinter": "Save as PDF",
+-    "keepReadyInBackground": "Keep ElixirOffice ready in the background after the last window is closed"
++    "keepReadyInBackground": "Keep ElixirOffice ready in the background after the last window is closed",
++    "passwordRecoveryOff": "AutoRecover is off for this document because it has a password."
+   },
+   "fr": {
+     "privacy": "Les documents restent sur cet ordinateur",
+@@ -403,7 +404,8 @@
+     "openDamaged": "ElixirOffice ne peut pas ouvrir ce fichier car son contenu est endommagé ou il ne s'agit pas d'un véritable fichier de document.",
+     "saveAsPdfPrinter": "Enregistrer en PDF",
+     "keepReadyInBackground": "Garder ElixirOffice prêt en arrière-plan après la fermeture de la dernière fenêtre",
+-    "saveLossMd": "Enregistrer au format Markdown ? La mise en page, les couleurs et les positions des images ne peuvent pas être entièrement conservées."
++    "saveLossMd": "Enregistrer au format Markdown ? La mise en page, les couleurs et les positions des images ne peuvent pas être entièrement conservées.",
++    "passwordRecoveryOff": "La récupération automatique est désactivée pour ce document, car il est protégé par un mot de passe."
+   },
+   "de": {
+     "privacy": "Dokumente bleiben auf diesem Computer",
+@@ -606,7 +608,8 @@
+     "removeRecent": "Aus Liste entfernen",
+     "clearRecents": "Liste leeren",
+     "temporaryLocation": "Diese Datei befindet sich in einem temporären Ordner. Speichern Sie eine Kopie, um Ihre Änderungen zu behalten.",
+-    "saveAs": "Speichern unter"
++    "saveAs": "Speichern unter",
++    "passwordRecoveryOff": "Für dieses Dokument wird keine Wiederherstellungsdatei angelegt, weil es ein Kennwort hat."
+   },
+   "es": {
+     "privacy": "Los documentos permanecen en este equipo",
+@@ -809,7 +812,8 @@
+     "removeRecent": "Quitar de la lista",
+     "clearRecents": "Borrar lista",
+     "temporaryLocation": "Este archivo está en una carpeta temporal. Guarde una copia para conservar los cambios.",
+-    "saveAs": "Guardar como"
++    "saveAs": "Guardar como",
++    "passwordRecoveryOff": "La recuperación automática está desactivada para este documento porque tiene contraseña."
+   },
+   "it": {
+     "privacy": "I documenti restano su questo computer",
+@@ -1012,7 +1016,8 @@
+     "removeRecent": "Rimuovi dall'elenco",
+     "clearRecents": "Cancella elenco",
+     "temporaryLocation": "Questo file si trova in una cartella temporanea. Salva una copia per conservare le modifiche.",
+-    "saveAs": "Salva con nome"
++    "saveAs": "Salva con nome",
++    "passwordRecoveryOff": "Il ripristino automatico è disattivato per questo documento perché ha una password."
+   },
+   "pt": {
+     "privacy": "Os documentos ficam neste computador",
+@@ -1215,7 +1220,8 @@
+     "removeRecent": "Remover da lista",
+     "clearRecents": "Limpar lista",
+     "temporaryLocation": "Este arquivo está em uma pasta temporária. Salve uma cópia para manter as alterações.",
+-    "saveAs": "Salvar Como"
++    "saveAs": "Salvar Como",
++    "passwordRecoveryOff": "A recuperação automática está desativada para este documento porque ele tem senha."
+   },
+   "pt-pt": {
+     "privacy": "Os documentos ficam neste computador",
+@@ -1418,7 +1424,8 @@
+     "removeRecent": "Remover da lista",
+     "clearRecents": "Limpar lista",
+     "temporaryLocation": "Este ficheiro está numa pasta temporária. Guarde uma cópia para manter as alterações.",
+-    "saveAs": "Guardar Como"
++    "saveAs": "Guardar Como",
++    "passwordRecoveryOff": "A recuperação automática está desativada para este documento porque tem palavra-passe."
+   },
+   "nl": {
+     "privacy": "Documenten blijven op deze computer",
+@@ -1621,7 +1628,8 @@
+     "removeRecent": "Uit lijst verwijderen",
+     "clearRecents": "Lijst wissen",
+     "temporaryLocation": "Dit bestand staat in een tijdelijke map. Sla een kopie op om uw wijzigingen te behouden.",
+-    "saveAs": "Opslaan als"
++    "saveAs": "Opslaan als",
++    "passwordRecoveryOff": "AutoHerstel staat uit voor dit document omdat het een wachtwoord heeft."
+   },
+   "pl": {
+     "privacy": "Dokumenty pozostają na tym komputerze",
+@@ -1824,7 +1832,8 @@
+     "removeRecent": "Usuń z listy",
+     "clearRecents": "Wyczyść listę",
+     "temporaryLocation": "Ten plik znajduje się w folderze tymczasowym. Zapisz kopię, aby zachować zmiany.",
+-    "saveAs": "Zapisz jako"
++    "saveAs": "Zapisz jako",
++    "passwordRecoveryOff": "Autoodzyskiwanie jest wyłączone dla tego dokumentu, ponieważ ma on hasło."
+   },
+   "ru": {
+     "privacy": "Документы остаются на этом компьютере",

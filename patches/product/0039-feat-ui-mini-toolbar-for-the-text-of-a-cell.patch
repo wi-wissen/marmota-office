@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:31:41 +0000
+Subject: [PATCH] feat(ui): mini toolbar for the text of a cell
+
+---
+ .../elixiroffice/assets/less/overrides/header.less   |  5 +++++
+ .../elixiroffice/assets/less/overrides/interact.less | 12 ++++++++++++
+ 2 files changed, 17 insertions(+)
+
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less
+index 39afe4d..0173699 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less
+@@ -5,6 +5,11 @@
+ // to select the correct icon at runtime via CSS attribute selectors.
+ // --------------------------------------------------------------------------
+ 
++// The window has the icon of the application: none beside the tabs of a document opened read-only
++.extra .logo {
++  display: none;
++}
++
+ // Shared sizing override (icons are 24×24 instead of 86×20 text logos)
+ .extra #header-logo {
+   padding: 6px 6px 6px 12px;
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
+index 1529b18..c444e39 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
+@@ -114,6 +114,18 @@
+         #mini-styles, #mini-insert, #mini-delete { display: inline-flex; }
+         #mini-bigstyles { display: none; }
+     }
++    // a shape or a picture (presentations): tall buttons
++    .mini-object { display: none; align-items: center; gap: 2px; }
++    .mini-object .btn-toolbar.x-huge { height: 56px; min-width: 48px; padding: 2px 4px; }
++    .mini-object .btn-color-value-line { top: -6px; bottom: auto; left: calc(50% - 14px); width: 28px; height: 4px; }
++    .elx-shape-styles { border: 0; padding: 0; > .elx-ss-grid { display: none; } .elx-ss-more .btn-toolbar { width: auto; } }
++    &.mini-of-shape, &.mini-of-picture {
++        .mini-main { display: none; }
++        .mini-object { display: flex; }
++    }
++    &.mini-of-shape [id^='mini-picture'], &.mini-of-picture [id^='mini-shape'] { display: none; }
++    // text of a cell: only what applies to a part of the text
++    &.mini-text .mini-slot:not(#mini-font-name):not(#mini-font-size):not(#mini-bold):not(#mini-italic):not(#mini-fontcolor):not(#mini-grow):not(#mini-shrink) { display: none; }
+ }
+ 
+ // --------------------------------------------------------------------------

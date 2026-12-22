@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:59:27 +0000
+Subject: [PATCH] perf(fonts): remember the font found for a character, no
+ second layout while opening
+
+---
+ desktop/computer-fonts.js | 22 ++++++++++++++++++----
+ desktop/font-resolver.js  | 21 +++++++++++++--------
+ desktop/renderer.js       |  3 ++-
+ 3 files changed, 33 insertions(+), 13 deletions(-)
+
+diff --git a/desktop/computer-fonts.js b/desktop/computer-fonts.js
+index 81e07e7..1afcc83 100644
+--- a/desktop/computer-fonts.js
++++ b/desktop/computer-fonts.js
+@@ -47,11 +47,23 @@
+    }
+    const picker=A.FontPickerByCharacter,originalRanges=picker?.Ranges?.slice()||[];
+    const candidates=window.EOFontResolver.scriptCandidates;
++   // A document asks for the same few characters again and again, and the fonts behind the resolver do not change.
++   const resolved=new Map();
++   function resolveCharacter(name,style,cp,scripts){
++    const key=`${name}\n${style}\n${cp}\n${scripts}`;
++    let found=resolved.get(key);
++    if(found===undefined){
++     found=resolver.resolve(scripts?{name,style,codepoints:[cp],candidates:candidates(cp,name)}:{name,style,codepoints:[cp]});
++     if(resolved.size>=20000)resolved.clear();
++     resolved.set(key,found);
++    }
++    return found;
++   }
+    function fallback(name,style,cp,baseline){
+     if(!LF.hasConsent()||!picker?.IsUseNoSquaresMode||!Number.isInteger(cp)||cp<=0||cp>=0xe000&&cp<=0xf8ff||cp>=0xf0000)return null;
+-    const selected=resolver.resolve({name,style,codepoints:[cp],candidates:candidates(cp,name)});
++    const selected=resolveCharacter(name,style,cp,true);
+     if(selected&&A.g_map_font_index[selected.family]!==undefined)return selected;
+-    const previous=baseline&&resolver.resolve({name:baseline,style,codepoints:[cp]});
++    const previous=baseline&&resolveCharacter(baseline,style,cp,false);
+     return previous&&A.g_map_font_index[previous.family]!==undefined?previous:null;
+    }
+    function invalidateRenderedText(){
+@@ -93,11 +105,13 @@
+     return result;
+    }
+    function invalidateAfterSelectedFontsLoad(){
++    // Fonts listed before the document is laid out: there is nothing to lay out again.
++    const repaint=LF.beforeDocument?()=>{}:invalidateRenderedText;
+     const names=selectedLocalFontsToLoad();
+-    if(!names.length)return invalidateRenderedText();
++    if(!names.length)return repaint();
+     const loader=window.AscCommon?.g_font_loader;
+     if(!loader?.LoadFonts)return;
+-    setTimeout(()=>loader.LoadFonts(names,()=>invalidateRenderedText()),0);
++    setTimeout(()=>loader.LoadFonts(names,repaint),0);
+    }
+    function rebuildRanges(){
+     if(!picker||!originalRanges.length&&!system.length)return;
+diff --git a/desktop/font-resolver.js b/desktop/font-resolver.js
+index 88f7fab..122cecf 100644
+--- a/desktop/font-resolver.js
++++ b/desktop/font-resolver.js
+@@ -10,17 +10,22 @@
+  ]);
+  // Packaged CJK faces are fallbacks, but same-named system faces remain eligible and win.
+  const fallbackFamilies=Object.freeze([...reservedFallbackFamilies,...cjkFallbackFamilies]);
+- const normalizedNames=new Map(),NORMALIZED_NAME_LIMIT=4096;
+- const normalize=name=>{
+-  const raw=String(name||'');
+-  if(normalizedNames.has(raw))return normalizedNames.get(raw);
+-  const value=raw.normalize('NFC').toLocaleLowerCase('en-US');
+-  if(normalizedNames.size>=NORMALIZED_NAME_LIMIT)normalizedNames.delete(normalizedNames.keys().next().value);
+-  normalizedNames.set(raw,value);return value;
++ const NORMALIZED_NAME_LIMIT=4096;
++ // The same names are compared for every character of a document.
++ const remembered=form=>{
++  const names=new Map();
++  return name=>{
++   const raw=String(name||'');
++   if(names.has(raw))return names.get(raw);
++   const value=raw.normalize(form).toLocaleLowerCase('en-US');
++   if(names.size>=NORMALIZED_NAME_LIMIT)names.delete(names.keys().next().value);
++   names.set(raw,value);return value;
++  };
+  };
++ const normalize=remembered('NFC');
+  // NFKC folds full-width/half-width and compatibility forms so localized family
+  // names (e.g. full-width "ＭＳ ゴシック") can match their en-US primary.
+- const fold=name=>String(name||'').normalize('NFKC').toLocaleLowerCase('en-US');
++ const fold=remembered('NFKC');
+  function classify(style){
+   let bits=0,other=0,alt=0;
+   for(const word of String(style||'').toLowerCase().split(/[\s_\-]+/).filter(Boolean)){
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 6fa9da5..8f2f8ac 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -380,7 +380,8 @@ async function open(selected) {
+         beforeDocument:async()=>{
+         // A small file is converted before the editor has its font engine.
+         for(let n=0;n<200&&!frame.AscFonts?.g_fontApplication;n++)await new Promise(resolve=>setTimeout(resolve,50));
+-        const localFonts=frame.Common?.ElixirLocalFonts;if(localFonts)localFonts.documentHasFonts=await installFonts(frame,'soon');
++        const localFonts=frame.Common?.ElixirLocalFonts;
++        if(localFonts){localFonts.beforeDocument=true;try{localFonts.documentHasFonts=await installFonts(frame,'soon');}finally{localFonts.beforeDocument=false;}}
+         const embedded=await embeddedReading;
+         if(embedded)try{
+           embeddedFonts=embedded.fonts;

@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:36:41 +0000
+Subject: [PATCH] feat(windows): the title names the app after the document
+
+---
+ desktop/kinds.cjs |  5 +++--
+ desktop/main.cjs  | 11 ++++++++---
+ desktop/tabs.js   |  4 +++-
+ 3 files changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/desktop/kinds.cjs b/desktop/kinds.cjs
+index 3af35ad..e71fb7d 100644
+--- a/desktop/kinds.cjs
++++ b/desktop/kinds.cjs
+@@ -16,6 +16,7 @@ function launch(argv,paths){return paths.length?paths:argv.filter(requested).sli
+ const blankFormat=item=>KINDS[requested(item)]?.format||null;
+ function ofFormat(format){const value=family(canonical[format]||format);return Object.keys(KINDS).find(name=>KINDS[name].family===value)||null;}
+ function ofItem(item){return requested(item)||(item?ofFormat(path.extname(item).slice(1).toLowerCase()):null);}
++const nameOf=(kind,language)=>kind?KINDS[kind].names[language]||KINDS[kind].names.en:null;
+ function create({app,registry,appId,folder,platform=process.platform,executable=process.execPath,language=()=>'en',exists=fs.existsSync}){
+  const shown=new WeakMap(),idOf=kind=>kind?appId+'.'+KINDS[kind].id:appId;
+  // Linux: the app id of a Wayland window is fixed when the window is made and comes from the desktop file name.
+@@ -33,9 +34,9 @@ function create({app,registry,appId,folder,platform=process.platform,executable=
+   const icon=path.join(folder,(kind||'suite')+(platform==='win32'?'.ico':'.png')),found=exists(icon);
+   if(found)owner.window.setIcon(icon);
+   if(platform==='win32')owner.window.setAppDetails({appId:idOf(kind),...(found?{appIconPath:icon,appIconIndex:0}:{}),
+-   relaunchCommand:'"'+executable+'"'+(kind?' --app='+kind:''),relaunchDisplayName:kind?KINDS[kind].names[language()]||KINDS[kind].names.en:app.getName()});
++   relaunchCommand:'"'+executable+'"'+(kind?' --app='+kind:''),relaunchDisplayName:kind?nameOf(kind,language()):app.getName()});
+  }
+  registry.on('changed',id=>{try{show(registry.window(id));}catch{}});
+  return {make,show};
+ }
+-module.exports={KINDS,launch,blankFormat,ofFormat,ofItem,create};
++module.exports={KINDS,launch,blankFormat,ofFormat,ofItem,nameOf,create};
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index c96470f..9f046fc 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -37,10 +37,15 @@ const documentState=()=>registry.context().state;
+ const docContents=()=>registry.context().contents;
+ const documentWindow=()=>registry.window(registry.context().windowId).window;
+ const pendingPaths=require('./launch-paths.cjs').createLaunchQueue({max:MAX_DOCUMENTS});let pendingLimitNotice=false;
++// Windows: the title ends with the app of the document, as in "Letter.docx — Documents".
++function titleApp(owner,current){
++ const single=process.platform==='win32'&&registry.documents(owner.id).length===1&&current?.format;
++ return single&&kinds.nameOf(kinds.ofFormat(current.format),languageInfo?.language)||'ElixirOffice';
++}
+ registry.on('changed',windowId=>{
+  const owner=registry.window(windowId);if(owner.window.isDestroyed())return;
+  const document=registry.active(windowId),current=document?.state.current;
+- owner.window.setTitle((document?.dirty?'* ':'')+(current?.name?current.name+(current.readOnly?' '+t('readOnlySuffix'):'')+' — ':'')+'ElixirOffice');
++ owner.window.setTitle((document?.dirty?'* ':'')+(current?.name?current.name+(current.readOnly?' '+t('readOnlySuffix'):'')+' — ':'')+titleApp(owner,current));
+ });
+ const fonts = new Fonts({report:error=>{void safety.log('font-error');void safety.log(error?.code)}});
+ const captureConsoleError=console.error.bind(console);
+@@ -747,7 +752,7 @@ function title(){
+  const document=registry.context(),owner=registry.window(document.windowId);
+  tabHost.bounds(owner);
+  registry.update(document.id,{name:documentState().current?.name||'',dirty:documentState().dirty});
+- if(owner.activeId===document.id)owner.window.setTitle((documentState().dirty?'* ':'')+(documentState().current?.name?documentState().current.name+(documentState().current.readOnly?' '+t('readOnlySuffix'):'')+' — ':'')+'ElixirOffice');
++ if(owner.activeId===document.id)owner.window.setTitle((documentState().dirty?'* ':'')+(documentState().current?.name?documentState().current.name+(documentState().current.readOnly?' '+t('readOnlySuffix'):'')+' — ':'')+titleApp(owner,documentState().current));
+ }
+ 
+ function finishClose(){
+@@ -1024,7 +1029,7 @@ async function start() {
+    interfaceScale:()=>interfaceOptions().value/100,
+    navigation:()=>({openInTabs:settings.openInTabs===true,showHomeTab:settings.showHomeTab===true}),
+    chrome:chromeOptions,
+-   strings:localizedStrings,language:()=>languageInfo.language,direction:()=>['ar','he','ur'].includes(languageInfo.language)?'rtl':'ltr',
++   strings:()=>({...localizedStrings(),...Object.fromEntries(Object.entries(kinds.KINDS).map(([name,{family}])=>['appName-'+family,kinds.nameOf(name,languageInfo.language)]))}),language:()=>languageInfo.language,direction:()=>['ar','he','ur'].includes(languageInfo.language)?'rtl':'ltr',
+    actions:{
+     windowCreated:installShellShortcuts,
+     windowReplaced:(owner,previous)=>{if(win===previous)win=owner.window;},
+diff --git a/desktop/tabs.js b/desktop/tabs.js
+index 82abdfe..605f645 100644
+--- a/desktop/tabs.js
++++ b/desktop/tabs.js
+@@ -26,9 +26,11 @@
+   document.querySelector('#tab-bar').hidden=!compact&&(state.openInTabs===false||state.stripVisible===false);
+   list.hidden=compact&&(!state.openInTabs||!state.stripVisible);
+   single.hidden=!compact||state.openInTabs&&state.stripVisible;single.dataset.hasDocument=String(!!active?.name);
+-  document.querySelector('#single-name').textContent=String(active?.name||'ElixirOffice').replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'')+(active?.readOnly&&strings.readOnlySuffix?' '+strings.readOnlySuffix:'');
+   document.querySelector('#single-dirty').textContent=active?.dirty?'●':'';
+   const type=/\.pdf$/i.test(active?.name||'')?'pdf':/\.(xlsx|xls|ods|csv|xltx|xlsm)$/i.test(active?.name||'')?'cell':/\.(pptx|ppt|odp|potx|ppsx)$/i.test(active?.name||'')?'slide':'word';
++  document.querySelector('#single-name').textContent=String(active?.name||'ElixirOffice').replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'')+(active?.readOnly&&strings.readOnlySuffix?' '+strings.readOnlySuffix:'')
++   // Windows: the app after the name of the document
++   +(active?.name&&!state.openInTabs&&document.documentElement.dataset?.platform==='windows'&&strings['appName-'+type]?' – '+strings['appName-'+type]:'');
+   const icon=single.querySelector('svg');icon.setAttribute('class','document-icon t-'+type);icon.querySelector('use').setAttribute('href','/example/local-assets/desktop-home/icons.svg#i-'+type);
+   quick.hidden=!compact||!state.quick;
+   // Windows shows the icon of the app at the top left, GNOME does not

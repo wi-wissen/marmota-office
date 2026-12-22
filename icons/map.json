@@ -319,6 +319,8 @@
  "presentationeditor/big/btn-elx-chart-data": "cmd/32/diagramdata.svg",
  "presentationeditor/big/btn-elx-chart-type": "cmd/32/diagramtype.svg",
  "presentationeditor/big/btn-elx-crop": "cmd/32/crop.svg",
+ "presentationeditor/big/btn-elx-shape-fill": "cmd/32/backgroundcolor.svg",
+ "presentationeditor/big/btn-elx-shape-outline": "cmd/32/xlinecolor.svg",
  "presentationeditor/big/btn-elx-edit-shape": "cmd/32/toggleobjectbeziermode.svg",
  "presentationeditor/big/btn-elx-format-bg": "cmd/32/backgroundcolor.svg",
  "presentationeditor/big/btn-elx-hide-slide": "cmd/32/hideslide.svg",

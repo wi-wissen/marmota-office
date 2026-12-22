@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:35:13 +0000
+Subject: [PATCH] perf(fonts): list the fonts of the computer at the start,
+ documents appear with them at once
+
+---
+ desktop/font-index-cache.cjs | 11 ++++++++++-
+ desktop/main.cjs             |  9 +++++++++
+ desktop/preload.cjs          |  1 +
+ desktop/renderer.js          |  7 +++++--
+ 4 files changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/desktop/font-index-cache.cjs b/desktop/font-index-cache.cjs
+index 69e75c8..675d86c 100644
+--- a/desktop/font-index-cache.cjs
++++ b/desktop/font-index-cache.cjs
+@@ -55,6 +55,15 @@ async function load(file,identity){
+   throw error;
+  }
+ }
++// Whether an earlier start listed all fonts: the next listing then reads only what changed. Reads the first bytes alone.
++async function complete(file,identity){
++ let handle;
++ try{
++  handle=await fs.open(file,'r');
++  const {buffer,bytesRead}=await handle.read(Buffer.alloc(200),0,200,0);
++  return buffer.toString('utf8',0,bytesRead).startsWith(JSON.stringify({version:6,bundleIdentity:identity,complete:true}).slice(0,-1)+',');
++ }catch{return false}finally{await handle?.close()}
++}
+ async function save(file,value){
+  const serialized=JSON.stringify(value);
+  if(Buffer.byteLength(serialized)>MAX_BYTES)throw Error('Computer font metadata exceeds 32 MiB limit');
+@@ -76,4 +85,4 @@ async function save(file,value){
+   });
+  }finally{for(const filename of temporaries)await fs.rm(filename,{force:true});}
+ }
+-module.exports={load,save,validRecord,MAX_BYTES};
++module.exports={complete,load,save,validRecord,MAX_BYTES};
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 0b6f940..c96470f 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -997,6 +997,8 @@ async function start() {
+   conversionRuntime=resources.ORIGIN+'/example/local-assets/sdkjs/common/wasm-convert/runtime/'+manifest.conversion.artifact_version+'/';
+   const assetIdentity=crypto.createHash('sha256').update(manifestBytes).digest('hex').slice(0,16);
+   fonts.configure({cacheDir:path.join(app.getPath('userData'),'font-index'),bundled:assets,bundleIdentity:assetIdentity});
++  // Listed before: ready again before the first document is laid out, which so appears with its own fonts at once.
++  if(!captureOptions&&settings.fontConsent===true)void require('./font-index-cache.cjs').complete(path.join(app.getPath('userData'),'font-index','index-v6.json'),assetIdentity).then(known=>{if(known)discoverFontsInBackground();});
+   const ses=session.fromPartition((captureOptions?'elixiroffice-capture-':'persist:elixiroffice-desktop-')+assetIdentity);
+   ses.protocol.handle(resources.SCHEME,await resources.createHandler(assets,__dirname,resources.createFileFetch({net,session,capture:!!captureOptions,identity:assetIdentity}),mediaFiles));
+   require('./online-video.cjs').guard(ses,resources.ORIGIN);
+@@ -1490,6 +1492,13 @@ async function start() {
+     if(readyOnly===true&&!index){if(!defer)discoverFontsInBackground();return null;}
+     try{return index||await fonts.index()}catch(error){await safety.log('font-list-error');throw error}
+   });
++  // for a document about to be laid out: a listing that is under way may still make it
++  handle('font-index-soon',async()=>{
++    if(captureOptions||settings.fontConsent!==true)throw Error('Computer fonts are disabled');
++    const index=fonts.peek();if(index||!homeFontDiscovery)return index;
++    let timer;
++    try{return await Promise.race([homeFontDiscovery.catch(()=>null),new Promise(resolve=>{timer=setTimeout(resolve,3000,null)})])||null}finally{clearTimeout(timer)}
++  });
+   handle('font',async id=>{
+     if(captureOptions||settings.fontConsent!==true)throw Error('Font permission required');
+     try{return await fonts.read(id)}catch(error){await safety.log('font-read-error');throw error}
+diff --git a/desktop/preload.cjs b/desktop/preload.cjs
+index 3f94d95..9efaddd 100644
+--- a/desktop/preload.cjs
++++ b/desktop/preload.cjs
+@@ -97,6 +97,7 @@ contextBridge.exposeInMainWorld('eoDesktop', Object.freeze({
+   fontDisable: () => ipcRenderer.invoke('eo:font-disable'),
+   fontPermission: () => ipcRenderer.invoke('eo:font-permission'),
+   fontConsent: () => ipcRenderer.invoke('eo:font-consent'),
++  fontIndexSoon: () => ipcRenderer.invoke('eo:font-index-soon'),
+   fontIndex: (readyOnly, defer) => ipcRenderer.invoke('eo:font-index',readyOnly,defer),
+   fonts: () => ipcRenderer.invoke('eo:fonts'),
+   font: id => ipcRenderer.invoke('eo:font', id),
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index a3c5c07..46c1404 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -112,7 +112,7 @@ async function installFonts(win,waitForIndex=false,isCurrent=()=>true,api) {
+   try{
+     if(!LF.desktopPolicy){
+       await script(win,'/font-resolver.js');await script(win,'/computer-fonts.js');
+-      const index=await eoDesktop.fontIndex(!waitForIndex,!waitForIndex);
++      const index=await (waitForIndex==='soon'?eoDesktop.fontIndexSoon():eoDesktop.fontIndex(!waitForIndex,!waitForIndex));
+       if(!isCurrent())return false;
+       if(!await eoDesktop.fontPermission()){if(isCurrent()){clearPending();LF.setConsent(false);LF.setStatus('off');}return false;}
+       if(!isCurrent())return false;
+@@ -182,7 +182,8 @@ async function refreshFonts(){
+       fontRefreshNotify=false;return false;
+     }
+     if(!usable()){if(current())fontRefreshRequested=true;return;}
+-    await LF.enable(session.api);
++    // laid out with them already: no second time
++    const done=LF.documentHasFonts&&LF.status==='on';LF.documentHasFonts=false;if(!done)await LF.enable(session.api);
+     if(!current())return false;
+     const allowed=await eoDesktop.fontPermission();
+     if(!current())return false;
+@@ -341,6 +342,8 @@ async function open(selected) {
+         bytes=await withEmbeddedFonts(bytes);
+         const saved=await nativeWrite(()=>eoDesktop.save(file.token,bytes,savingAs,protection,lastOperation?.id,saveAsTicket),file.token,lastOperation?.id);file.name=saved.name;setDocumentName(saved.name);file.recoveryVersion=saved.recoveryVersion;window.EOLastSave=saved;if(saved.reopen)setTimeout(function again(){if(opening||operationBusy)return void setTimeout(again,200);run(()=>eoDesktop.reopenSaved(file.token))},200);return outputOutcome(saved)},
+         onProtectionLock:async()=>{const locked=await eoDesktop.passwordLock(file.token);file.recoveryVersion=locked.recoveryVersion;status('AutoRecover is disabled for this session because password protection was used');},
++        // The converted document is about to be laid out: with the fonts of this computer, if their list is there by now.
++        beforeDocument:async()=>{const localFonts=frame.Common?.ElixirLocalFonts;if(localFonts)localFonts.documentHasFonts=await installFonts(frame,'soon');},
+         onBeforeSave:()=>{abort=new AbortController();buttons(true)},onAfterSave:()=>{buttons(false);updateDirty()},
+         onError:fail});
+         // a PDF has no editor print panel here (permissions.print is false): the quick access Print button asks for the native print

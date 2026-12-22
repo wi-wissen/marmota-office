@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:44:59 +0000
+Subject: [PATCH] fix(fonts): fonts inside a small presentation reach the
+ editor, too
+
+---
+ desktop/renderer.js | 20 ++++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
+
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 46c1404..ebbfce2 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -343,14 +343,10 @@ async function open(selected) {
+         const saved=await nativeWrite(()=>eoDesktop.save(file.token,bytes,savingAs,protection,lastOperation?.id,saveAsTicket),file.token,lastOperation?.id);file.name=saved.name;setDocumentName(saved.name);file.recoveryVersion=saved.recoveryVersion;window.EOLastSave=saved;if(saved.reopen)setTimeout(function again(){if(opening||operationBusy)return void setTimeout(again,200);run(()=>eoDesktop.reopenSaved(file.token))},200);return outputOutcome(saved)},
+         onProtectionLock:async()=>{const locked=await eoDesktop.passwordLock(file.token);file.recoveryVersion=locked.recoveryVersion;status('AutoRecover is disabled for this session because password protection was used');},
+         // The converted document is about to be laid out: with the fonts of this computer, if their list is there by now.
+-        beforeDocument:async()=>{const localFonts=frame.Common?.ElixirLocalFonts;if(localFonts)localFonts.documentHasFonts=await installFonts(frame,'soon');},
+-        onBeforeSave:()=>{abort=new AbortController();buttons(true)},onAfterSave:()=>{buttons(false);updateDirty()},
+-        onError:fail});
+-        // a PDF has no editor print panel here (permissions.print is false): the quick access Print button asks for the native print
+-        if(kind==='pdf')frame.Common.NotificationCenter.on('eo:native-print',()=>openPrint(true));
+-        let input=new Uint8Array(file.bytes).buffer;
+-        if(!input.byteLength&&['txt','csv'].includes(file.sourceFormat))input=new Uint8Array([10]).buffer;
+-        if(file.sourceFormat && file.sourceFormat!==format)input=(await frame.EOWasmConvert.convert(new frame.Uint8Array(input),file.sourceFormat,format,{signal:abort.signal,onProgress:openingOperation.progress})).buffer;
++        beforeDocument:async()=>{
++        // A small file is converted before the editor has its font engine.
++        for(let n=0;n<200&&!frame.AscFonts?.g_fontApplication;n++)await new Promise(resolve=>setTimeout(resolve,50));
++        const localFonts=frame.Common?.ElixirLocalFonts;if(localFonts)localFonts.documentHasFonts=await installFonts(frame,'soon');
+         // Fonts in the presentation itself; a problem with them must not keep it from opening.
+         embeddedFonts=[];
+         if(kind==='slide'&&!file.blankStart)try{
+@@ -358,6 +354,14 @@ async function open(selected) {
+           if(embeddedFonts.length&&!window.EOMtxDecompressor)await script(window,'/mtx-decompressor.js');
+           EOEmbeddedFonts.show(frame,embeddedFonts,data=>EOMtxDecompressor.eotToTtf(data),await EOEmbeddedFonts.kinds(new Uint8Array(file.bytes)));
+         }catch(error){console.warn('Embedded fonts',error?.message);}
++        },
++        onBeforeSave:()=>{abort=new AbortController();buttons(true)},onAfterSave:()=>{buttons(false);updateDirty()},
++        onError:fail});
++        // a PDF has no editor print panel here (permissions.print is false): the quick access Print button asks for the native print
++        if(kind==='pdf')frame.Common.NotificationCenter.on('eo:native-print',()=>openPrint(true));
++        let input=new Uint8Array(file.bytes).buffer;
++        if(!input.byteLength&&['txt','csv'].includes(file.sourceFormat))input=new Uint8Array([10]).buffer;
++        if(file.sourceFormat && file.sourceFormat!==format)input=(await frame.EOWasmConvert.convert(new frame.Uint8Array(input),file.sourceFormat,format,{signal:abort.signal,onProgress:openingOperation.progress})).buffer;
+         timings.beforeConvert=performance.now();
+         let stats;
+         try{stats=await controller.open(input,openingOperation);}finally{initialBlankOpen=false;}

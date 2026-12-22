@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:52:22 +0000
+Subject: [PATCH] perf(open): convert the file while the editor loads
+
+---
+ desktop/renderer.js | 46 ++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 39 insertions(+), 7 deletions(-)
+
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index ebbfce2..6fa9da5 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -68,6 +68,16 @@ function buttons(busy) {
+ }
+ 
+ function script(win,url){return new Promise((resolve,reject)=>{const element=win.document.createElement('script');element.src=url;element.onload=resolve;element.onerror=()=>reject(Error('Cannot load bundled editor asset'));win.document.head.appendChild(element)})}
++// Runs a conversion of this page with a worker that is already prepared.
++async function convertWith(worker,convert){
++ const NativeWorker=window.Worker;
++ window.Worker=function(url,options){
++  if(!new URL(url,location.href).pathname.endsWith('/wasm-convert/worker.js'))return new NativeWorker(url,options);
++  window.Worker=NativeWorker;return worker;
++ };
++ window.Worker.prototype=NativeWorker.prototype;
++ try{return await convert()}finally{window.Worker=NativeWorker}
++}
+ async function buildLocalPdf(api,_format,downloadOptions,signal){
+  if(!frame?.AscCommon?.ClientPdf)await script(frame,'/example/local-assets/sdkjs/common/clientpdf/clientpdf.js');
+  if(!frame?.AscCommon?.ClientPdf)throw Error('The bundled PDF exporter is unavailable');
+@@ -281,6 +291,24 @@ async function open(selected) {
+       if(warm?.worker&&warm.runtime===file.runtime)preparedWorker=warm.worker;
+       else{preparedWorker=new Worker('/example/local-assets/sdkjs/common/desktop/legacy-worker.js');preparedWorker.postMessage({prepare:true,runtime:file.runtime});}
+     }else warm?.worker?.terminate();
++    // The conversion needs nothing from the editor, so it runs while the editor loads. If it fails, or the file has a
++    // password, the editor converts again and tells the user.
++    let earlyConversion=null;
++    if(!warmUsable&&!file.blankStart&&(!file.sourceFormat||file.sourceFormat===file.format)&&['docx','xlsx','pptx'].includes(file.format)&&file.bytes?.length){
++      const worker=preparedWorker,signal=abort.signal;preparedWorker=null;
++      earlyConversion=(async()=>{
++        if(!window.EOWasmFonts)await script(window,'/example/local-assets/sdkjs/common/clientpdf/wasm-fonts.js');
++        if(!window.EOWasmConvert)await script(window,'/example/local-assets/sdkjs/common/wasm-convert/api.js');
++        return convertWith(worker,()=>window.EOWasmConvert.convert(file.bytes,file.format,{word:'doct',cell:'xlst',slide:'pptt'}[kind],{signal,onProgress:openingOperation.progress}));
++      })().catch(()=>null);
++    }
++    // Fonts in the presentation itself; a problem with them must not keep it from opening.
++    embeddedFonts=[];
++    const embeddedReading=kind==='slide'&&!file.blankStart?(async()=>{
++      const bytes=new Uint8Array(file.bytes),fonts=await EOEmbeddedFonts.read(bytes);
++      if(fonts.length&&!window.EOMtxDecompressor)await script(window,'/mtx-decompressor.js');
++      return {fonts,kinds:await EOEmbeddedFonts.kinds(bytes)};
++    })().catch(error=>{console.warn('Embedded fonts',error?.message)}):null;
+     $('home').hidden=true;$('workspace').hidden=false;status(t('open')+' '+EOOperationFeedback.isolate(file.name)+'…');
+     const authorName=await eoDesktop.author();
+     const initialize=async()=>{
+@@ -308,7 +336,13 @@ async function open(selected) {
+           frame.Worker.prototype=NativeWorker.prototype;
+           Object.assign(frame.EOWasmConvert.formats,{doc:66,xls:258,ppt:130,rtf:68,txt:69,md:92,markdown:92,docm:75,dotx:76,csv:260,xlsm:261,xltx:262,ppsx:132,potx:135});
+           const convert=frame.EOWasmConvert.convert;
+-          frame.EOWasmConvert.convert=async function(input,source,target,options){if(source==='docx'&&target==='md')return new frame.TextEncoder().encode(EOMarkdownWriter.emit(EOMarkdownWriter.extract(frame,main.api)));return convert.call(frame.EOWasmConvert,input,source,target,options)};
++          frame.EOWasmConvert.convert=async function(input,source,target,options){
++            if(earlyConversion&&source===file.format&&options?.openPassword===undefined){
++              const early=await earlyConversion;earlyConversion=null;
++              if(options?.signal?.aborted)throw Object.assign(Error('Conversion cancelled'),{code:'cancelled'});
++              if(early)return Object.assign(new frame.Uint8Array(early),{resources:early.resources,stats:early.stats});
++            }
++            if(source==='docx'&&target==='md')return new frame.TextEncoder().encode(EOMarkdownWriter.emit(EOMarkdownWriter.extract(frame,main.api)));return convert.call(frame.EOWasmConvert,input,source,target,options)};
+         }
+         if(warm?.frame!==frame)await EODesktopAI(frame);
+         if(warm?.frame!==frame){const fontsAt=performance.now();await installFonts(frame);openPerformance('font-install',performance.now()-fontsAt);}
+@@ -347,12 +381,10 @@ async function open(selected) {
+         // A small file is converted before the editor has its font engine.
+         for(let n=0;n<200&&!frame.AscFonts?.g_fontApplication;n++)await new Promise(resolve=>setTimeout(resolve,50));
+         const localFonts=frame.Common?.ElixirLocalFonts;if(localFonts)localFonts.documentHasFonts=await installFonts(frame,'soon');
+-        // Fonts in the presentation itself; a problem with them must not keep it from opening.
+-        embeddedFonts=[];
+-        if(kind==='slide'&&!file.blankStart)try{
+-          embeddedFonts=await EOEmbeddedFonts.read(new Uint8Array(file.bytes));
+-          if(embeddedFonts.length&&!window.EOMtxDecompressor)await script(window,'/mtx-decompressor.js');
+-          EOEmbeddedFonts.show(frame,embeddedFonts,data=>EOMtxDecompressor.eotToTtf(data),await EOEmbeddedFonts.kinds(new Uint8Array(file.bytes)));
++        const embedded=await embeddedReading;
++        if(embedded)try{
++          embeddedFonts=embedded.fonts;
++          EOEmbeddedFonts.show(frame,embeddedFonts,data=>EOMtxDecompressor.eotToTtf(data),embedded.kinds);
+         }catch(error){console.warn('Embedded fonts',error?.message);}
+         },
+         onBeforeSave:()=>{abort=new AbortController();buttons(true)},onAfterSave:()=>{buttons(false);updateDirty()},

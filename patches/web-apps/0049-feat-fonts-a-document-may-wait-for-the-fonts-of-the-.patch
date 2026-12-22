@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:42:44 +0000
+Subject: [PATCH] feat(fonts): a document may wait for the fonts of the
+ computer before its layout
+
+---
+ apps/common/main/lib/elixir-local/Controller.js | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/apps/common/main/lib/elixir-local/Controller.js b/apps/common/main/lib/elixir-local/Controller.js
+index c7db9d92..f4d179f8 100644
+--- a/apps/common/main/lib/elixir-local/Controller.js
++++ b/apps/common/main/lib/elixir-local/Controller.js
+@@ -278,6 +278,9 @@
+     imageUrls.set(f.path.replace(/^media\//,''),url);imageUrls.set(f.path,url);
+     add.call(docUrls,f.path.replace(/^media\//,''),url);
+    });
++   // The editor takes the fonts of the document from the list it has now.
++   if(options.beforeDocument)await options.beforeDocument();
++   if(disposed||signal()&&signal().aborted)throw new Error('Conversion cancelled');
+    await new Promise(function(resolve,reject){
+     var currentSignal=signal();
+     var timer=setTimeout(function(){finish(new Error('Local document did not become ready'));},90000);
