@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:39:10 +0000
+Subject: [PATCH] fix(ribbon): the menu of shape styles applies them, Split
+ stands at the end of View, icon for Exit
+
+---
+ apps/common/main/lib/component/ShapeStylesRibbon.js | 13 +++++++++----
+ .../documenteditor/main/app/controller/WordViews.js |  3 ++-
+ apps/documenteditor/main/locale/de.json             |  4 ++--
+ 3 files changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/apps/common/main/lib/component/ShapeStylesRibbon.js b/apps/common/main/lib/component/ShapeStylesRibbon.js
+index 4942b593..9c982804 100644
+--- a/apps/common/main/lib/component/ShapeStylesRibbon.js
++++ b/apps/common/main/lib/component/ShapeStylesRibbon.js
+@@ -40,6 +40,9 @@ define([
+     var hex = function (c) { return c ? '#' + (c.color || c) : 'transparent'; };
+     var rgb = function (c) { return Common.Utils.ThemeColor.getRgbColor(c); };
+ 
++    // the lighter variants of the text colour are still dark: light text on them
++    var textOf = function (style, column) { return column === COLUMNS[0] && style.fill > 0 ? PAPER : style.text; };
++
+     var solid = function (c) {
+         var fill = new Asc.asc_CShapeFill();
+         fill.put_type(Asc.c_oAscFill.FILL_TYPE_SOLID);
+@@ -65,7 +68,10 @@ define([
+                 parentEl: this.$el.find('.elx-ss-more'), cls: 'btn-toolbar', caption: ' ', hint: this.options.tip, menu: this.menu,
+                 dataHint: '1', dataHintDirection: 'bottom', dataHintOffset: 'small'
+             });
+-            this.menu.on('show:before', function (menu) { menu.$el.find('.elx-ss-grid').html(me.swatches(STYLES.length)); });
++            this.menu.on('show:before', function (menu) {
++                // the element of the menu exists only once the button has drawn it
++                menu.$el.find('.elx-ss-grid').html(me.swatches(STYLES.length)).off('click').on('click', '.elx-ss', pick);
++            });
+             var pick = function (e) {
+                 var cell = $(e.currentTarget);
+                 if (me.disabled) return;
+@@ -73,7 +79,6 @@ define([
+                 me.menu.hide();
+             };
+             this.$el.on('click', '.elx-ss', pick);
+-            this.menu.$el.on('click', '.elx-ss', pick);
+             this.rendered = true;
+             this.updateColors();
+             this.setDisabled(this.disabled);
+@@ -83,7 +88,7 @@ define([
+         swatches: function (rows) {
+             return STYLES.slice(0, rows).map(function (style, s) {
+                 return '<div class="elx-ss-row">' + COLUMNS.map(function (column) {
+-                    var main = color(column, 0), text = style.text === 'same' ? main : color(style.text, 0),
++                    var main = color(column, 0), text = style.text === 'same' ? main : color(textOf(style, column), 0),
+                         back = style.fill === 'paper' ? hex(color(PAPER, 0)) : style.fill === 'none' ? 'transparent' :
+                             style.fill === 'gradient' ? 'linear-gradient(' + hex(color(column, 3)) + ',' + hex(main) + ')' : hex(color(column, style.fill)),
+                         line = style.line === undefined ? 'transparent' : hex(color(column, style.line)),
+@@ -127,7 +132,7 @@ define([
+                 shape.put_stroke(stroke);
+ 
+                 var text = new Asc.asc_TextArtProperties();
+-                text.asc_putFill(solid(style.text === 'same' ? main : color(style.text, 0)));
++                text.asc_putFill(solid(style.text === 'same' ? main : color(textOf(style, column), 0)));
+                 shape.put_TextArtProperties(text);
+             });
+         },
+diff --git a/apps/documenteditor/main/app/controller/WordViews.js b/apps/documenteditor/main/app/controller/WordViews.js
+index b327647b..29b1d287 100644
+--- a/apps/documenteditor/main/app/controller/WordViews.js
++++ b/apps/documenteditor/main/app/controller/WordViews.js
+@@ -168,7 +168,8 @@ define([
+                 v.lockedControls && v.lockedControls.push(this.btnViewOutline, this.btnViewDraft);
+             }
+             // Window group: Split
+-            $group.after('<div class="separator long"></div><div class="group" data-group="elx-window"><span class="btn-slot text x-huge" id="slot-elx-view-split"></span></div>');
++            // at the end like in Word, before the switches of the interface
++            $group.closest('.panel').find('.group[data-group=window]').first().before('<div class="group" data-group="elx-window"><span class="btn-slot text x-huge" id="slot-elx-view-split"></span></div><div class="separator long"></div>');
+             this.btnSplit = new Common.UI.Button({cls: 'btn-toolbar x-huge icon-top', caption: this.txtSplit, iconCls: 'toolbar__icon btn-big-sheet-view', hint: this.tipSplit,
+                 enableToggle: true, lock: [Common.enumLock.disableOnStart], dataHint: '1', dataHintDirection: 'bottom', dataHintOffset: 'small'});
+             this.btnSplit.render($('#slot-elx-view-split'));
+diff --git a/apps/documenteditor/main/locale/de.json b/apps/documenteditor/main/locale/de.json
+index 69ff3c58..a4b357b0 100644
+--- a/apps/documenteditor/main/locale/de.json
++++ b/apps/documenteditor/main/locale/de.json
+@@ -4334,7 +4334,7 @@
+   "DE.Views.ViewTab.textStatusBar": "Statusleiste",
+   "DE.Views.ViewTab.textStopMacro": "Aufnahme beenden",
+   "DE.Views.ViewTab.textTabStyle": "Stil der Registerkarte",
+-  "DE.Views.ViewTab.textZoom": "Vergrößern",
++  "DE.Views.ViewTab.textZoom": "Zoom",
+   "DE.Views.ViewTab.textZoom100": "Auf 100 % zoomen",
+   "DE.Views.ViewTab.tipDarkDocument": "Dunkles Dokument",
+   "DE.Views.ViewTab.tipFitToPage": "Seite anpassen",
+@@ -5072,7 +5072,7 @@
+   "DE.Views.RibbonTabs.txtFooter": "Fußzeile",
+   "DE.Views.RibbonTabs.txtForEveryone": "Für alle",
+   "DE.Views.RibbonTabs.txtGroupChanges": "Änderungen",
+-  "DE.Views.RibbonTabs.txtGroupImmersive": "Plastisch",
++  "DE.Views.RibbonTabs.txtGroupImmersive": "Fokus",
+   "DE.Views.RibbonTabs.txtGroupLanguage": "Sprache",
+   "DE.Views.RibbonTabs.txtGroupProofing": "Dokumentprüfung",
+   "DE.Views.RibbonTabs.txtGroupViews": "Ansichten",

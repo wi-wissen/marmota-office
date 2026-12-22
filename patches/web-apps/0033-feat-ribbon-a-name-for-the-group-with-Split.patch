@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:39:34 +0000
+Subject: [PATCH] feat(ribbon): a name for the group with Split
+
+---
+ apps/documenteditor/main/app/controller/WordViews.js | 2 +-
+ apps/documenteditor/main/app/view/RibbonTabs.js      | 1 +
+ apps/documenteditor/main/locale/de.json              | 1 +
+ apps/documenteditor/main/locale/en.json              | 1 +
+ apps/documenteditor/main/locale/fr.json              | 1 +
+ 5 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/apps/documenteditor/main/app/controller/WordViews.js b/apps/documenteditor/main/app/controller/WordViews.js
+index 29b1d287..d1a12ec7 100644
+--- a/apps/documenteditor/main/app/controller/WordViews.js
++++ b/apps/documenteditor/main/app/controller/WordViews.js
+@@ -169,7 +169,7 @@ define([
+             }
+             // Window group: Split
+             // at the end like in Word, before the switches of the interface
+-            $group.closest('.panel').find('.group[data-group=window]').first().before('<div class="group" data-group="elx-window"><span class="btn-slot text x-huge" id="slot-elx-view-split"></span></div><div class="separator long"></div>');
++            $group.closest('.panel').find('.group[data-group=window]').first().before('<div class="group" data-group="splitWindow"><span class="btn-slot text x-huge" id="slot-elx-view-split"></span></div><div class="separator long"></div>');
+             this.btnSplit = new Common.UI.Button({cls: 'btn-toolbar x-huge icon-top', caption: this.txtSplit, iconCls: 'toolbar__icon btn-big-sheet-view', hint: this.tipSplit,
+                 enableToggle: true, lock: [Common.enumLock.disableOnStart], dataHint: '1', dataHintDirection: 'bottom', dataHintOffset: 'small'});
+             this.btnSplit.render($('#slot-elx-view-split'));
+diff --git a/apps/documenteditor/main/app/view/RibbonTabs.js b/apps/documenteditor/main/app/view/RibbonTabs.js
+index 3c6b1fd3..d5feadaa 100644
+--- a/apps/documenteditor/main/app/view/RibbonTabs.js
++++ b/apps/documenteditor/main/app/view/RibbonTabs.js
+@@ -297,6 +297,7 @@ define([
+             txtGroupChanges: 'Changes',
+             txtGroupViews: 'Views',
+             txtGroupImmersive: 'Immersive',
++            txtGroupSplitWindow: 'Window',
+             txtGroupWindow: 'Interface',
+             txtMarginsLast: 'Last Custom Setting',
+             txtMarginsNormal: 'Normal',
+diff --git a/apps/documenteditor/main/locale/de.json b/apps/documenteditor/main/locale/de.json
+index a4b357b0..877bd477 100644
+--- a/apps/documenteditor/main/locale/de.json
++++ b/apps/documenteditor/main/locale/de.json
+@@ -5076,6 +5076,7 @@
+   "DE.Views.RibbonTabs.txtGroupLanguage": "Sprache",
+   "DE.Views.RibbonTabs.txtGroupProofing": "Dokumentprüfung",
+   "DE.Views.RibbonTabs.txtGroupViews": "Ansichten",
++  "DE.Views.RibbonTabs.txtGroupSplitWindow": "Fenster",
+   "DE.Views.RibbonTabs.txtGroupWindow": "Oberfläche",
+   "DE.Views.RibbonTabs.txtHeader": "Kopfzeile",
+   "DE.Views.RibbonTabs.txtIcons": "Symbole",
+diff --git a/apps/documenteditor/main/locale/en.json b/apps/documenteditor/main/locale/en.json
+index 63bdc034..649efa1c 100644
+--- a/apps/documenteditor/main/locale/en.json
++++ b/apps/documenteditor/main/locale/en.json
+@@ -5240,6 +5240,7 @@
+   "DE.Views.RibbonTabs.txtGroupLanguage": "Language",
+   "DE.Views.RibbonTabs.txtGroupProofing": "Proofing",
+   "DE.Views.RibbonTabs.txtGroupViews": "Views",
++  "DE.Views.RibbonTabs.txtGroupSplitWindow": "Window",
+   "DE.Views.RibbonTabs.txtGroupWindow": "Interface",
+   "DE.Views.RibbonTabs.txtHeader": "Header",
+   "DE.Views.RibbonTabs.txtIcons": "Icons",
+diff --git a/apps/documenteditor/main/locale/fr.json b/apps/documenteditor/main/locale/fr.json
+index 37fa9247..54fe2f06 100644
+--- a/apps/documenteditor/main/locale/fr.json
++++ b/apps/documenteditor/main/locale/fr.json
+@@ -5220,6 +5220,7 @@
+   "DE.Views.RibbonTabs.txtGroupLanguage": "Langue",
+   "DE.Views.RibbonTabs.txtGroupProofing": "Vérification",
+   "DE.Views.RibbonTabs.txtGroupViews": "Affichages",
++  "DE.Views.RibbonTabs.txtGroupSplitWindow": "Fenêtre",
+   "DE.Views.RibbonTabs.txtGroupWindow": "Interface",
+   "DE.Views.RibbonTabs.txtHeader": "En-tête",
+   "DE.Views.RibbonTabs.txtIcons": "Icônes",

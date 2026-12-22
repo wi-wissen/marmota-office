@@ -158,8 +158,11 @@ def app(folder, built, repo):
     for system in ('gnome', 'windows'):  # the lists of recent files
         target = assets / 'desktop-home/files' / system
         target.mkdir(parents=True, exist_ok=True)
-        for icon in (repo / 'icons/files' / system).glob('*-24.svg'): shutil.copy(icon, target)
-    shutil.copy(repo / 'icons/app/suite.svg', assets / 'desktop-home')  # the About window
+        for icon in (repo / 'icons/files' / system).glob('*.svg'):
+            if not icon.stem.endswith(('-16', '-32')): shutil.copy(icon, target)
+    shutil.copy(repo / 'icons/app/suite.svg', assets / 'desktop-home')  # the About window, the title bar on Windows
+    (assets / 'desktop-home/apps').mkdir(exist_ok=True)
+    for icon in ('documents', 'spreadsheets', 'presentations'): shutil.copy(repo / ('icons/app/%s.svg' % icon), assets / 'desktop-home/apps')
     files = {}
     for file in sorted(assets.rglob('*')):
         if file.is_file() and file != manifest_path:

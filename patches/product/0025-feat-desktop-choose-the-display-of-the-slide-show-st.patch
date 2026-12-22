@@ -1,0 +1,248 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:33:27 +0000
+Subject: [PATCH] feat(desktop): choose the display of the slide show, start
+ page while documents are open, app icon in the title bar on Windows
+
+---
+ desktop/home.js                  |  2 +-
+ desktop/main.cjs                 | 13 +++++-
+ desktop/slideshow.cjs            | 77 ++++++++++++++++++++------------
+ desktop/tabs.css                 |  1 +
+ desktop/tabs.html                |  2 +-
+ desktop/tabs.js                  |  5 +++
+ tests/desktop/slideshow.test.cjs | 18 ++++++++
+ 7 files changed, 85 insertions(+), 33 deletions(-)
+
+diff --git a/desktop/home.js b/desktop/home.js
+index a1ead59..42c4801 100644
+--- a/desktop/home.js
++++ b/desktop/home.js
+@@ -9,7 +9,7 @@ function render(container,info,actions,view='home'){
+  const fileIcon=name=>{
+   const extension=String(name).split('.').pop().toLowerCase();
+   const kind=Object.entries({pdf:/^pdf$/,text:/^(txt|md|markdown)$/,spreadsheets:/^(xlsx|xls|ods|csv|xlsm)$/,'spreadsheets-template':/^xltx$/,presentations:/^(pptx|ppt|odp|ppsx)$/,'presentations-template':/^potx$/,'documents-template':/^dotx$/}).find(([,test])=>test.test(extension));
+-  return base+'files/'+(/win/i.test(globalThis.navigator?.platform||'')?'windows':'gnome')+'/'+(kind?kind[0]:'documents')+'-24.svg';
++  return base+'files/'+(/win/i.test(globalThis.navigator?.platform||'')?'windows':'gnome')+'/'+(kind?kind[0]:'documents')+((globalThis.devicePixelRatio||1)>1?'.svg':'-24.svg'); // the small drawing sits on whole pixels, enlarged it shows steps
+  };
+  const icon=name=>{const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg'),use=doc.createElementNS(svg.namespaceURI,'use');svg.setAttribute('class','ic');svg.setAttribute('aria-hidden','true');use.setAttribute('href',base+'icons.svg#i-'+name);svg.append(use);return svg};
+  const button=(label,fn,cls='btn')=>{const b=element('button',cls,label);b.type='button';b.onclick=fn;return b};
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 46075be..1419f9b 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -119,7 +119,7 @@ if(captureStartupError){try{captureConsoleError('ElixirOffice capture startup fa
+ else if(!app.requestSingleInstanceLock()){if(captureOptions)cleanupCapture().catch(()=>safety.log('capture-cleanup-failure')).then(()=>app.exit(1)).catch(()=>{void safety.log('capture-cleanup-failure');app.exit(1)});else app.quit();}
+ else {
+ 
+-app.on('second-instance',(_event,argv)=>{if(captureOptions)return;for(const item of kinds.launch(argv,documentPaths(argv.slice(1),documentPath)))enqueueFile(item);win?.show();win?.focus();});
++app.on('second-instance',(_event,argv)=>{if(captureOptions)return;const items=kinds.launch(argv,documentPaths(argv.slice(1),documentPath));for(const item of items)enqueueFile(item);if(!items.length&&showStart())return;win?.show();win?.focus();});
+ app.on('open-file',(event,file)=>{event.preventDefault();if(captureOptions)return;const selected=documentPath(file);if(selected)enqueueFile(selected);});
+ app.whenReady().then(async()=>{perfTrace.mark('startup','app-ready',{ms:Date.now()-perfBootStart});await perfTrace.span('startup','start-function',()=>start());perfTrace.mark('startup','first-window-shown');}).catch(async error=>{
+  if(captureOptions){console.error(error.message);appClosing=true;if(win&&!win.isDestroyed())win.destroy();try{await cleanupCapture()}catch{await safety.log('capture-cleanup-failure')}finally{app.exit(1)}}
+@@ -311,6 +311,15 @@ function showOwner(owner){
+  if(document.status==='opening')return loadSession(document);
+  return Promise.resolve(document);
+ }
++// The suite itself was started again: its start page, also when the windows so far are documents. A start page that is
++// already open comes to the front; with tabs everything stays in the one window.
++function showStart(){
++ if(!tabHost||!documentHandlersReady||settings.openInTabs===true)return false;
++ const open=registry.windows().find(item=>!item.window.isDestroyed()&&item.window.isVisible()&&registry.active(item.id)?.state.current===null);
++ try{void showOwner(open||takeWarmEditor()?.owner||tabHost.createWindow()).catch(()=>safety.log('startup-failure'));}
++ catch(error){if(error?.code!=='DOCUMENT_LIMIT')throw error;showTabLimit(registry.active(registry.windows()[0]?.id));}
++ return true;
++}
+ function refreshResidentTray(){
+  if(process.platform==='darwin'||captureOptions)return;
+  if(!residentEnabled()){residentTray?.destroy();residentTray=null;return;}
+@@ -1060,7 +1069,7 @@ async function start() {
+     if(!captureOptions||!captureOptions.locales.includes(language))throw Error('Capture locale unavailable');
+     languageInfo=await locale.load(assets,[language]);return {...languageInfo,documentLanguage:documentLanguage(),strings:localizedStrings(),capture:true};
+   });
+-  handle('slide-show',name=>require('./slideshow.cjs').action(documentWindow(),name));
++  handle('slide-show',name=>require('./slideshow.cjs').action(documentWindow(),name,screen));
+   handle('home',async()=>{
+     const recents=await require('./recent-files.cjs').metadata(settings.recents,async error=>{
+       await safety.log('file-error');await safety.log(error?.code);
+diff --git a/desktop/slideshow.cjs b/desktop/slideshow.cjs
+index 86c643a..47f00f4 100644
+--- a/desktop/slideshow.cjs
++++ b/desktop/slideshow.cjs
+@@ -6,6 +6,7 @@
+ // window opens maximized and the editor window stays where it is, so it can still be shared in a video call.
+ const fs=require('node:fs');
+ const shows=new Map(); // editor window -> {presenter,screen,before,swapped}
++let chosen=null; // the display for the slides; null: the one the presenter does not work on
+ // Wayland: Electron cannot say which display a window goes full screen on. The release starts the program through
+ // marmota-display, which adds the display whose position stands in this file.
+ const wish=process.platform==='linux'&&process.env.MARMOTA_FULLSCREEN_ON;
+@@ -40,11 +41,13 @@ function home(show,displays){
+  const mine=displays.find(display=>display.id===show.here);if(mine)return mine;
+  return displays.find(display=>display.internal||/\b(eDP|LVDS|DSI)|built-?in/i.test(display.label||''))||show.screen.getPrimaryDisplay();
+ }
++const target=displays=>displays.find(display=>String(display.id)===chosen);
+ function place(show,editor){
+- const displays=show.screen.getAllDisplays(),here=home(show,displays),other=displays.find(display=>display.id!==here.id);
+- if(!other)return false;
+- fill(editor,show.swapped?here:other);
+- fill(show.presenter,show.swapped?other:here);
++ const displays=show.screen.getAllDisplays();
++ if(displays.length<2)return false;
++ const here=home(show,displays),slides=target(displays)||displays.find(display=>display.id!==here.id),notes=slides.id===here.id?displays.find(display=>display.id!==here.id):here;
++ fill(editor,show.swapped?notes:slides);
++ fill(show.presenter,show.swapped?slides:notes);
+  if(wish)queue=queue.then(()=>{if(usable(show.presenter))show.presenter.focus();});
+  else show.presenter.focus();
+  return true;
+@@ -54,38 +57,54 @@ function returned(show,editor){
+  return show.screen.getDisplayMatching(editor.getBounds()).id===show.screen.getDisplayMatching(show.before.normal).id&&
+   (show.before.maximized||['x','y','width','height'].every(key=>Math.abs(editor.getBounds()[key]-show.before.normal[key])<=2));
+ }
++function remember(editor,presenter,screen){
++ return {presenter,screen,swapped:false,here:wish?worked(screen.getAllDisplays())?.id:undefined,before:{bounds:editor.getBounds(),normal:editor.getNormalBounds(),maximized:editor.isMaximized(),fullScreen:editor.isFullScreen()}};
++}
+ function start(editor,presenter,screen){
+  if(!usable(editor)||!usable(presenter))return;
+- const show={presenter,screen,swapped:false,here:wish?worked(screen.getAllDisplays())?.id:undefined,before:{bounds:editor.getBounds(),normal:editor.getNormalBounds(),maximized:editor.isMaximized(),fullScreen:editor.isFullScreen()}};
++ const show=remember(editor,presenter,screen);
+  shows.set(editor,show);
+  const placed=place(show,editor);
+  if(!placed)presenter.maximize();
+- presenter.once('closed',()=>{
+-  if(shows.get(editor)===show)shows.delete(editor);
+-  if(!placed||!usable(editor))return;
+-  const free=()=>usable(editor)&&!shows.has(editor);
+-  const back=async()=>{
+-   if(!free())return;
+-   if(!show.before.fullScreen)editor.setFullScreen(false);
+-   if(wish){if(show.before.maximized)editor.maximize();editor.focus();return;}
+-   if(show.before.fullScreen){fill(editor,home(show));editor.focus();return;}
+-   // Leaving full screen ends with the system putting the window where it was before, which is the display of the
+-   // slides. So the place is set again until it stays; a window that changes to a display with another scale needs it too.
+-   for(const wait of [0,120,300,600]){
+-    if(wait)await pause(wait);if(!free())return;
+-    if(returned(show,editor))continue;
+-    if(editor.isFullScreen())editor.setFullScreen(false);
+-    if(editor.isMaximized())editor.unmaximize();
+-    editor.setBounds(show.before.normal);
+-    if(show.before.maximized)editor.maximize();
+-    editor.focus();
+-   }
+-  };
+-  if(wish)queue=queue.then(back);else void back();
+- });
++ presenter.once('closed',()=>finish(show,editor,placed));
++}
++function finish(show,editor,placed){
++ if(shows.get(editor)===show)shows.delete(editor);
++ if(!placed||!usable(editor))return;
++ const free=()=>usable(editor)&&!shows.has(editor);
++ const back=async()=>{
++  if(!free())return;
++  if(!show.before.fullScreen)editor.setFullScreen(false);
++  if(wish){if(show.before.maximized)editor.maximize();editor.focus();return;}
++  if(show.before.fullScreen){fill(editor,home(show));editor.focus();return;}
++  // Leaving full screen ends with the system putting the window where it was before, which is the display of the
++  // slides. So the place is set again until it stays; a window that changes to a display with another scale needs it too.
++  for(const wait of [0,120,300,600]){
++   if(wait)await pause(wait);if(!free())return;
++   if(returned(show,editor))continue;
++   if(editor.isFullScreen())editor.setFullScreen(false);
++   if(editor.isMaximized())editor.unmaximize();
++   editor.setBounds(show.before.normal);
++   if(show.before.maximized)editor.maximize();
++   editor.focus();
++  }
++ };
++ if(wish)queue=queue.then(back);else void back();
++}
++// A show without Presenter View on the display that was chosen: the editor window goes there and comes back afterwards.
++function open(editor,screen){
++ const displays=screen.getAllDisplays(),display=target(displays);
++ if(!usable(editor)||!display||displays.length<2)return {placed:false};
++ const show=remember(editor,null,screen);
++ shows.set(editor,show);fill(editor,display);
++ return {placed:true};
+ }
+-function action(editor,name){
++function action(editor,name,screen){
+  const show=shows.get(editor);
++ if(name==='displays')return {chosen,displays:screen.getAllDisplays().map(({id,label,bounds})=>({id:String(id),label:String(label||''),width:bounds.width,height:bounds.height}))};
++ if(typeof name==='string'&&name.startsWith('use:')){chosen=name.slice(4)||null;return {chosen};}
++ if(name==='open')return show?{placed:false}:open(editor,screen);
++ if(name==='close'){if(show&&!show.presenter)finish(show,editor,true);return {placed:false};}
+  if(!show||!usable(editor)||!usable(show.presenter))return {canSwap:false};
+  if(name==='swap'&&show.screen.getAllDisplays().length>1){show.swapped=!show.swapped;place(show,editor);}
+  return {canSwap:show.screen.getAllDisplays().length>1};
+diff --git a/desktop/tabs.css b/desktop/tabs.css
+index 951d708..ffb9422 100644
+--- a/desktop/tabs.css
++++ b/desktop/tabs.css
+@@ -30,6 +30,7 @@ button:focus-visible{outline:2px solid Highlight;outline-offset:-2px}
+ .compact #tab-bar{height:36px;position:fixed;top:0;left:env(titlebar-area-x,0px);width:env(titlebar-area-width,calc(100vw - 144px));padding:3px 8px;gap:6px;app-region:drag}
+ .compact button,.compact #tabs{app-region:no-drag}
+ .compact #tabs{flex:1}.compact .document-tab{max-width:230px;min-width:90px;border-radius:6px;border-color:transparent}.compact .document-tab.selected{border-color:var(--tab-border)}
++#app-icon{width:18px;height:18px;flex:none;align-self:center;margin-inline:4px 2px;user-select:none}#app-icon[hidden]{display:none}
+ #quick-access{display:flex;gap:2px;align-items:center;flex:none}#quick-access button{width:28px;height:28px;padding:4px}#quick-access svg{width:20px;height:20px;fill:currentColor}
+ #single-title{display:flex;align-items:center;gap:8px;flex:1;min-width:80px;padding-inline-start:10px;overflow:hidden}#single-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#single-dirty{font-size:8px}
+ /* Search is one quiet button beside the window buttons: plain like those of Windows 11, round like those of GNOME */
+diff --git a/desktop/tabs.html b/desktop/tabs.html
+index 4672758..fce3ea2 100644
+--- a/desktop/tabs.html
++++ b/desktop/tabs.html
+@@ -1,4 +1,4 @@
+ <!doctype html>
+ <!-- SPDX-License-Identifier: AGPL-3.0-only -->
+ <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>ElixirOffice</title><script src="/example/local-assets/desktop-home/home-theme.js"></script><link rel="stylesheet" href="/tabs.css"></head>
+-<body><nav id="tab-bar"><div id="quick-access" hidden><button data-quick="save" type="button"></button><button data-quick="undo" type="button"></button><button data-quick="redo" type="button"></button></div><div id="single-title" hidden><svg class="document-icon" aria-hidden="true"><use href="/example/local-assets/desktop-home/icons.svg#i-word"></use></svg><bdi id="single-name">ElixirOffice</bdi><span id="single-dirty" aria-hidden="true"></span></div><button id="home-tab" type="button" hidden><svg class="home-icon" viewBox="4 2 40 46" aria-hidden="true"><path d="M18 4h12v4h-2v10.5l11.6 19.3A5 5 0 0 1 35.3 45H12.7a5 5 0 0 1-4.3-7.2L20 18.5V8h-2z" fill="#0082c9"/><path d="M14.2 32h19.6l4.2 7a2.2 2.2 0 0 1-1.9 3.3H11.9A2.2 2.2 0 0 1 10 39z" fill="#7fd3ff"/></svg></button><div id="tabs" role="tablist"></div><button id="move-tab" type="button">↗</button><button id="new-tab" type="button">+</button><button id="command-search" type="button" data-quick="search" hidden></button><div id="drag-space" aria-hidden="true"></div></nav><div id="tab-error" role="alert" hidden><span id="tab-error-text"></span><button id="tab-error-dismiss" type="button">×</button></div><script src="/tabs.js"></script></body></html>
++<body><nav id="tab-bar"><img id="app-icon" alt="" hidden><div id="quick-access" hidden><button data-quick="save" type="button"></button><button data-quick="undo" type="button"></button><button data-quick="redo" type="button"></button></div><div id="single-title" hidden><svg class="document-icon" aria-hidden="true"><use href="/example/local-assets/desktop-home/icons.svg#i-word"></use></svg><bdi id="single-name">ElixirOffice</bdi><span id="single-dirty" aria-hidden="true"></span></div><button id="home-tab" type="button" hidden><svg class="home-icon" viewBox="4 2 40 46" aria-hidden="true"><path d="M18 4h12v4h-2v10.5l11.6 19.3A5 5 0 0 1 35.3 45H12.7a5 5 0 0 1-4.3-7.2L20 18.5V8h-2z" fill="#0082c9"/><path d="M14.2 32h19.6l4.2 7a2.2 2.2 0 0 1-1.9 3.3H11.9A2.2 2.2 0 0 1 10 39z" fill="#7fd3ff"/></svg></button><div id="tabs" role="tablist"></div><button id="move-tab" type="button">↗</button><button id="new-tab" type="button">+</button><button id="command-search" type="button" data-quick="search" hidden></button><div id="drag-space" aria-hidden="true"></div></nav><div id="tab-error" role="alert" hidden><span id="tab-error-text"></span><button id="tab-error-dismiss" type="button">×</button></div><script src="/tabs.js"></script></body></html>
+diff --git a/desktop/tabs.js b/desktop/tabs.js
+index 23251b2..328dc69 100644
+--- a/desktop/tabs.js
++++ b/desktop/tabs.js
+@@ -4,6 +4,7 @@
+  const home=document.querySelector('#home-tab');
+  const list=document.querySelector('#tabs'),add=document.querySelector('#new-tab'),move=document.querySelector('#move-tab'),error=document.querySelector('#tab-error'),errorText=document.querySelector('#tab-error-text'),dismiss=document.querySelector('#tab-error-dismiss');
+  if(/Linux/.test(globalThis.navigator?.userAgent))document.documentElement.dataset.platform='linux';
++ if(/Windows/.test(globalThis.navigator?.userAgent))document.documentElement.dataset.platform='windows';
+  const quick=document.querySelector('#quick-access'),single=document.querySelector('#single-title'),search=document.querySelector('#command-search');
+  // Existing Fluent UI System Icons (Microsoft, MIT); see tools/fluent-icons/LICENSE.
+  const glyphs={"save":{"viewBox":"0 0 24 24","paths":["M3 5.75A2.75 2.75 0 0 1 5.75 3h9.96c.87 0 1.7.34 2.3.95L20.05 6c.6.6.95 1.43.95 2.3v9.96A2.75 2.75 0 0 1 18.25 21H5.75A2.75 2.75 0 0 1 3 18.25zM5.75 4.5c-.69 0-1.25.56-1.25 1.25v12.5c0 .69.56 1.25 1.25 1.25H6v-5.25C6 13.01 7 12 8.25 12h7.5c1.24 0 2.25 1 2.25 2.25v5.25h.25c.69 0 1.25-.56 1.25-1.25V8.29c0-.47-.18-.91-.51-1.24L16.95 5q-.4-.4-.95-.49v2.73c0 1.24-1 2.25-2.25 2.25h-4.5C8.01 9.5 7 8.5 7 7.25V4.5zm10.75 15v-5.25a.75.75 0 0 0-.75-.75h-7.5a.75.75 0 0 0-.75.75v5.25zm-8-15v2.75c0 .41.34.75.75.75h4.5c.41 0 .75-.34.75-.75V4.5z"]},"undo":{"viewBox":"-2 -2 24 24","paths":["M5 2.5a.5.5 0 0 0-1 0v4.9c0 .33.27.6.6.6h4.9a.5.5 0 0 0 0-1H5.9l3.48-3.02a4 4 0 0 1 5.25 6.04l-8.17 7.1a.5.5 0 0 0 .65.76l8.17-7.1a5 5 0 0 0-6.56-7.55L5 6.46z"]},"redo":{"viewBox":"-2 -2 24 24","paths":["M15 2.5a.5.5 0 0 1 1 0v4.9a.6.6 0 0 1-.6.6h-4.9a.5.5 0 0 1 0-1h3.6l-3.48-3.02a4 4 0 1 0-5.24 6.04l8.17 7.1a.5.5 0 1 1-.66.76l-8.17-7.1a5 5 0 1 1 6.56-7.55L15 6.46z"]}};
+@@ -30,6 +31,10 @@
+   const type=/\.pdf$/i.test(active?.name||'')?'pdf':/\.(xlsx|xls|ods|csv|xltx|xlsm)$/i.test(active?.name||'')?'cell':/\.(pptx|ppt|odp|potx|ppsx)$/i.test(active?.name||'')?'slide':'word';
+   const icon=single.querySelector('svg');icon.setAttribute('class','document-icon t-'+type);icon.querySelector('use').setAttribute('href','/example/local-assets/desktop-home/icons.svg#i-'+type);
+   quick.hidden=!compact||!state.quick;
++  // Windows shows the icon of the app at the top left, GNOME does not
++  const app=document.querySelector('#app-icon'),kind={word:'documents',cell:'spreadsheets',slide:'presentations'}[type];
++  app.hidden=!compact||document.documentElement.dataset.platform!=='windows';
++  const appIcon='/example/local-assets/desktop-home/'+(active?.name&&!state.openInTabs&&kind?'apps/'+kind:'suite')+'.svg';if(!app.hidden&&app.getAttribute('src')!==appIcon)app.setAttribute('src',appIcon);
+   for(const button of document.querySelectorAll('[data-quick]')){
+    const value=state.quick?.[button.dataset.quick];button.hidden=!compact||!value?.visible;button.disabled=!value?.enabled;button.title=value?.label||'';button.setAttribute('aria-label',value?.label||button.dataset.quick);
+    if(button===search&&!button.firstChild)button.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.5"/><path d="M10.2 10.2 14 14"/></svg>';
+diff --git a/tests/desktop/slideshow.test.cjs b/tests/desktop/slideshow.test.cjs
+index 8dc9fb2..d10263c 100644
+--- a/tests/desktop/slideshow.test.cjs
++++ b/tests/desktop/slideshow.test.cjs
+@@ -37,3 +37,21 @@ test('the window returns to its display although the system puts it back late',a
+  await new Promise(resolve=>setTimeout(resolve,1200));
+  assert.deepEqual([editor.bounds,editor.max,editor.full],[displays[0].bounds,true,false]);
+ });
++test('the display for the slides can be chosen, with and without Presenter View',async()=>{
++ const three=[...displays,{id:3,label:'Beamer',bounds:{x:3200,y:0,width:1024,height:768}}],before={x:100,y:100,width:900,height:600};
++ const editor=new Window(before),presenter=new Window({x:0,y:0,width:960,height:640});
++ assert.equal(slideshow.action(editor,'displays',screen(three)).displays[2].label,'Beamer');
++ slideshow.action(editor,'use:3');
++ slideshow.start(editor,presenter,screen(three));
++ assert.deepEqual([editor.bounds,presenter.bounds],[three[2].bounds,three[0].bounds]);
++ presenter.emit('closed');assert.deepEqual(editor.bounds,before);
++ slideshow.action(editor,'use:1'); // the display the presenter works on: Presenter View moves to another one
++ const second=new Window({x:0,y:0,width:960,height:640});slideshow.start(editor,second,screen(three));
++ assert.deepEqual([editor.bounds,second.bounds],[three[0].bounds,three[1].bounds]);
++ second.emit('closed');slideshow.action(editor,'use:3');
++ assert.deepEqual(slideshow.action(editor,'open',screen(three)),{placed:true});
++ assert.deepEqual([editor.bounds,editor.full],[three[2].bounds,true]);
++ slideshow.action(editor,'close');assert.deepEqual([editor.bounds,editor.full],[before,false]);
++ slideshow.action(editor,'use:99');assert.deepEqual(slideshow.action(editor,'open',screen(three)),{placed:false}); // unplugged
++ slideshow.action(editor,'use:');
++});

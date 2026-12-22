@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:24:02 +0000
+Subject: [PATCH] fix(slideshow): the window returns to its own display,
+ maximized as before
+
+---
+ desktop/slideshow.cjs            | 28 ++++++++++++++++++++++------
+ tests/desktop/slideshow.test.cjs |  9 +++++++++
+ 2 files changed, 31 insertions(+), 6 deletions(-)
+
+diff --git a/desktop/slideshow.cjs b/desktop/slideshow.cjs
+index a286ada..86c643a 100644
+--- a/desktop/slideshow.cjs
++++ b/desktop/slideshow.cjs
+@@ -49,6 +49,11 @@ function place(show,editor){
+  else show.presenter.focus();
+  return true;
+ }
++function returned(show,editor){
++ if(editor.isFullScreen()||editor.isMaximized()!==show.before.maximized)return false;
++ return show.screen.getDisplayMatching(editor.getBounds()).id===show.screen.getDisplayMatching(show.before.normal).id&&
++  (show.before.maximized||['x','y','width','height'].every(key=>Math.abs(editor.getBounds()[key]-show.before.normal[key])<=2));
++}
+ function start(editor,presenter,screen){
+  if(!usable(editor)||!usable(presenter))return;
+  const show={presenter,screen,swapped:false,here:wish?worked(screen.getAllDisplays())?.id:undefined,before:{bounds:editor.getBounds(),normal:editor.getNormalBounds(),maximized:editor.isMaximized(),fullScreen:editor.isFullScreen()}};
+@@ -58,14 +63,25 @@ function start(editor,presenter,screen){
+  presenter.once('closed',()=>{
+   if(shows.get(editor)===show)shows.delete(editor);
+   if(!placed||!usable(editor))return;
+-  const back=()=>{
+-   if(!usable(editor)||shows.has(editor))return;
++  const free=()=>usable(editor)&&!shows.has(editor);
++  const back=async()=>{
++   if(!free())return;
+    if(!show.before.fullScreen)editor.setFullScreen(false);
+-   if(!wish)editor.setBounds(show.before.normal);
+-   if(show.before.maximized)editor.maximize();
+-   editor.focus();
++   if(wish){if(show.before.maximized)editor.maximize();editor.focus();return;}
++   if(show.before.fullScreen){fill(editor,home(show));editor.focus();return;}
++   // Leaving full screen ends with the system putting the window where it was before, which is the display of the
++   // slides. So the place is set again until it stays; a window that changes to a display with another scale needs it too.
++   for(const wait of [0,120,300,600]){
++    if(wait)await pause(wait);if(!free())return;
++    if(returned(show,editor))continue;
++    if(editor.isFullScreen())editor.setFullScreen(false);
++    if(editor.isMaximized())editor.unmaximize();
++    editor.setBounds(show.before.normal);
++    if(show.before.maximized)editor.maximize();
++    editor.focus();
++   }
+   };
+-  if(wish)queue=queue.then(back);else back();
++  if(wish)queue=queue.then(back);else void back();
+  });
+ }
+ function action(editor,name){
+diff --git a/tests/desktop/slideshow.test.cjs b/tests/desktop/slideshow.test.cjs
+index c00899f..8dc9fb2 100644
+--- a/tests/desktop/slideshow.test.cjs
++++ b/tests/desktop/slideshow.test.cjs
+@@ -28,3 +28,12 @@ test('one display: only the presenter window is maximized',()=>{
+  assert.deepEqual(slideshow.action(editor,'swap'),{canSwap:false});
+  presenter.emit('closed');assert.equal(editor.bounds,before);
+ });
++test('the window returns to its display although the system puts it back late',async()=>{
++ const normal={x:100,y:100,width:900,height:600};
++ class Late extends Window{setFullScreen(v){const was=this.full;this.full=v;if(was&&!v)setTimeout(()=>{this.max=false;this.bounds=displays[1].bounds;},60);}
++  maximize(){this.max=true;this.bounds=displays.find(d=>this.bounds.x>=d.bounds.x&&this.bounds.x<d.bounds.x+d.bounds.width).bounds;}}
++ const editor=new Late(normal),presenter=new Window({x:0,y:0,width:960,height:640});editor.max=true;
++ slideshow.start(editor,presenter,screen(displays));presenter.emit('closed');
++ await new Promise(resolve=>setTimeout(resolve,1200));
++ assert.deepEqual([editor.bounds,editor.max,editor.full],[displays[0].bounds,true,false]);
++});

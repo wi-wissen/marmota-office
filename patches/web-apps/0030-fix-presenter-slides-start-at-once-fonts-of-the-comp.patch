@@ -1,0 +1,208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:24:03 +0000
+Subject: [PATCH] fix(presenter): slides start at once, fonts of the computer
+ in Presenter View and after late discovery in presentations
+
+---
+ .../common/main/lib/elixir-localfonts/Core.js | 20 +++++++++++++-
+ apps/presentationeditor/main/app.reporter.js  | 26 ++++++++++++------
+ .../main/app/controller/Viewport.js           | 27 +++++++++++++++++++
+ .../main/app/presenter-view.js                |  6 +++++
+ build/scripts/deploy-reporter.js              |  7 ++---
+ 5 files changed, 74 insertions(+), 12 deletions(-)
+
+diff --git a/apps/common/main/lib/elixir-localfonts/Core.js b/apps/common/main/lib/elixir-localfonts/Core.js
+index b47f9855..ff1783c7 100644
+--- a/apps/common/main/lib/elixir-localfonts/Core.js
++++ b/apps/common/main/lib/elixir-localfonts/Core.js
+@@ -63,7 +63,8 @@ define([], function () {
+     // The preload bridge belongs to the same-origin desktop start window.
+     LF.desktopBridge = function () {
+         try {
+-            var bridge = window.eoDesktop || window.parent && window.parent.eoDesktop;
++            // Presenter View is a window of its own: the start window is the parent of the editor that opened it.
++            var bridge = window.eoDesktop || window.parent && window.parent.eoDesktop || window.opener && window.opener.parent && window.opener.parent.eoDesktop;
+             return bridge && typeof bridge.fontConsent === 'function' ? bridge : null;
+         } catch (e) { return null; }
+     };
+@@ -452,6 +453,23 @@ define([], function () {
+                 ld.RecalculateFromStart(true, true);
+                 return true;
+             }
++            // Presentations: the text of the masters, layouts, slides and notes is measured again.
++            if (ld && Array.isArray(ld.Slides) && ld.Recalculate) {
++                var seen = [], measure = function (slide) {
++                    if (!slide || !slide.recalcText || seen.indexOf(slide) >= 0) return;
++                    seen.push(slide);
++                    slide.recalcText();
++                };
++                ld.Slides.forEach(function (slide) {
++                    measure(slide.Layout && slide.Layout.Master);
++                    measure(slide.Layout);
++                    measure(slide);
++                    measure(slide.notes);
++                });
++                if (AscCommon.g_fontManager2 && AscCommon.g_fontManager2.ClearFontsRasterCache) AscCommon.g_fontManager2.ClearFontsRasterCache();
++                ld.Recalculate({ Drawings: { All: true, Map: {} } });
++                return true;
++            }
+         } catch (e) { if (window.console) console.warn('[localfonts] relayout', e); }
+         return false;
+     };
+diff --git a/apps/presentationeditor/main/app.reporter.js b/apps/presentationeditor/main/app.reporter.js
+index 02333a02..d9031725 100644
+--- a/apps/presentationeditor/main/app.reporter.js
++++ b/apps/presentationeditor/main/app.reporter.js
+@@ -56,7 +56,8 @@ require.config({
+         xregexp         : '../vendor/xregexp/xregexp-all-min',
+         socketio        : '../vendor/socketio/socket.io.min',
+         allfonts        : '../../sdkjs/common/AllFonts',
+-        sdk             : '../../sdkjs/slide/sdk-all-min'
++        sdk             : '../../sdkjs/slide/sdk-all-min',
++        localfonts      : 'common/main/lib/elixir-localfonts/Core'
+     },
+     shim: {
+         sdk: {
+@@ -73,6 +74,7 @@ require.config({
+ require([
+     'underscore',
+     'sdk',
++    'localfonts'
+ ], function (_) {
+     window._ = _
+ 
+@@ -152,6 +154,16 @@ require([
+         console.log('progress: ' + proc);
+     };
+ 
++    // The fonts of this computer, as in the editor window. Without them the presenter sees another font than the audience.
++    var computerFonts = function() {
++        var host = window.opener.parent, fonts = window.opener.Common && window.opener.Common.ElixirLocalFonts;
++        if (!host.installFonts || !fonts || fonts.status !== 'on') return Promise.resolve();
++        return Promise.race([
++            host.installFonts(window, true, function() { return !window.closed; }).catch(function(error) { console.warn(error); }),
++            new Promise(function(resolve) { setTimeout(resolve, 4000); })
++        ]);
++    };
++
+     var onEditorPermissions = function(params) {
+         if (api.DocInfo && api.DocInfo.get_Url() === '_offline_') {
+             var session = window.opener && window.opener.parent && window.opener.parent.EOLocalSession;
+@@ -159,9 +171,9 @@ require([
+                 throw new Error('The current document is unavailable for Presenter View.');
+             }
+ 
+-            session.controller.snapshot().then(function(snapshot) {
+-                api.asc_openDocumentFromBytes(snapshot.bytes);
+-            }, function(error) {
++            Promise.all([session.controller.snapshot(), computerFonts()]).then(function(results) {
++                api.asc_openDocumentFromBytes(results[0].bytes);
++            }).catch(function(error) {
+                 console.error(error);
+             });
+             return;
+@@ -174,10 +186,8 @@ require([
+     // api.asc_registerCallback('asc_onOpenDocumentProgress', onOpenDocument);
+     api.asc_registerCallback('asc_onGetEditorPermissions', onEditorPermissions);
+ 
+-	setTimeout(function(){
+-		// waiting for an event to be subscribed
+-		api.sendFromReporter('i:am:ready');
+-	}, 500);
++	// The editor window listens since before it opened this one.
++	api.sendFromReporter('i:am:ready');
+ 
+ }, function(err) {
+     if (err.requireType == 'timeout' && !reqerr && window.requireTimeourError) {
+diff --git a/apps/presentationeditor/main/app/controller/Viewport.js b/apps/presentationeditor/main/app/controller/Viewport.js
+index 0a4fa398..807634cd 100644
+--- a/apps/presentationeditor/main/app/controller/Viewport.js
++++ b/apps/presentationeditor/main/app/controller/Viewport.js
+@@ -124,6 +124,7 @@ define([
+             this.api = api;
+             this.api.asc_registerCallback('asc_onCoAuthoringDisconnect',this.onApiCoAuthoringDisconnect.bind(this));
+             Common.NotificationCenter.on('api:disconnect',              this.onApiCoAuthoringDisconnect.bind(this));
++            this.api.asc_registerCallback('asc_onEndDemonstration',      this.hideNotices.bind(this, false));
+         },
+ 
+         getApi: function() {
+@@ -307,6 +308,14 @@ define([
+                     isResized = true;
+                     Common.NotificationCenter.off('window:resize', _onWindowResize);
+                     isCurrent ? me.api.StartDemonstrationFromCurrentSlide('presentation-preview', reporterObject) : me.api.StartDemonstrationFromBeginning('presentation-preview', reporterObject);
++                    // The audience sees the first slide at once, not only when Presenter View has loaded; that window
++                    // goes to the slide of the show when it is ready (presenter-view.js).
++                    var show = reporterObject && me.api.WordControl && me.api.WordControl.DemonstrationManager;
++                    if (show && show.waitReporterObject) {
++                        me.hideNotices(true);
++                        show.EndWaitReporter();
++                        me.keysUntilPresenterView(show);
++                    }
+                     Common.component.Analytics.trackEvent('Viewport', 'Preview');
+                 };
+                 if (!me.viewport.mode.isDesktopApp && !Common.Utils.isIE11 && !presenter && !!document.fullscreenEnabled) {
+@@ -320,6 +329,24 @@ define([
+             }
+         },
+ 
++        // No message bars above the slides (style.css of the desktop app).
++        hideNotices: function (hide) {
++            try { window.parent.document.documentElement.classList.toggle('slide-show', hide); } catch (e) {}
++        },
++
++        // The engine hands every key to Presenter View; until that window listens, the show takes them itself.
++        keysUntilPresenterView: function (show) {
++            var api = this.api,
++                onKey = function (e) {
++                    if (!show.Mode || !api.reporterWindow || api.reporterWindow.presenterViewReady) return stop();
++                    show.onKeyDownCode(e.keyCode);
++                    e.preventDefault();
++                    e.stopImmediatePropagation();
++                },
++                stop = function () { window.removeEventListener('keydown', onKey, true); };
++            window.addEventListener('keydown', onKey, true);
++        },
++
+         onFileMenu: function (opts) {
+             var me = this;
+             var _need_disable =  opts == 'show';
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+index db759c3a..d59111ff 100644
+--- a/apps/presentationeditor/main/app/presenter-view.js
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -447,6 +447,12 @@
+         api.asc_registerCallback('asc_onDemonstrationSlideChanged', function (index) { update(index); });
+         window.addEventListener('resize', layout);
+         window.addEventListener('beforeunload', function () { if (blank) setBlank(blank); if (zoomed) setZoom(null); });
++        // the show is already running and may be further on
++        try {
++            var live = window.opener.editor.WordControl.DemonstrationManager.SlideNum;
++            if (live > 0 && live !== control.DemonstrationManager.SlideNum) control.DemonstrationManager.GoToSlide(live, true);
++        } catch (e) {}
++        window.presenterViewReady = true;
+         update(Math.max(0, control.DemonstrationManager.SlideNum || 0));
+         tick();
+         setInterval(tick, 250);
+diff --git a/build/scripts/deploy-reporter.js b/build/scripts/deploy-reporter.js
+index a1fe0a8e..4fd316bd 100644
+--- a/build/scripts/deploy-reporter.js
++++ b/build/scripts/deploy-reporter.js
+@@ -55,13 +55,14 @@ const PREAMBLE = [
+ ].join('\n');
+ 
+ // app/presenter-view.js is inlined into index.reporter.html by inline-svgs.js
+-const FILES = ['app.reporter.js', path.join('app', 'presenter-view.js')];
+ const MAIN  = path.join('apps', 'presentationeditor', 'main');
++const FILES = [path.join(MAIN, 'app.reporter.js'), path.join(MAIN, 'app', 'presenter-view.js'),
++    path.join('apps', 'common', 'main', 'lib', 'elixir-localfonts', 'Core.js')]; // loaded by app.reporter.js
+ 
+ (async () => {
+     for (const file of FILES) {
+-        const dest = path.join(BUILD_ROOT, 'web-apps', MAIN, file);
+-        const result = await minify(fs.readFileSync(path.join(REPO_ROOT, MAIN, file), 'utf8'), {
++        const dest = path.join(BUILD_ROOT, 'web-apps', file);
++        const result = await minify(fs.readFileSync(path.join(REPO_ROOT, file), 'utf8'), {
+             format: {
+                 comments: false,
+                 preamble: PREAMBLE,

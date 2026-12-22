@@ -3,6 +3,11 @@
 ; Start menu entries for the three apps, next to the one of the suite that electron-builder makes.
 ; Their names are kept in the registry, so that the uninstaller removes exactly these.
 
+; Sharp on displays with a higher resolution
+!macro customHeader
+  ManifestDPIAware true
+!macroend
+
 !macro marmotaEntry app id name
   CreateShortCut "$SMPROGRAMS\${name}.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=${app}" "$INSTDIR\resources\apps\${app}.ico" 0 "" "" "Marmota Office"
   ClearErrors

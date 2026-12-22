@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:39:11 +0000
+Subject: [PATCH] fix(ribbon): the menu of shape styles applies them, Split
+ stands at the end of View, icon for Exit
+
+---
+ desktop/backstage.js | 1 +
+ desktop/tabs.js      | 6 ++++--
+ 2 files changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/desktop/backstage.js b/desktop/backstage.js
+index b23393b..2ba280b 100644
+--- a/desktop/backstage.js
++++ b/desktop/backstage.js
+@@ -38,6 +38,7 @@ window.EODesktopBackstage=async function(win,main,info,action){
+   if(!this.items['eo-quit']){
+    const el=$('<li id="fm-btn-eo-quit" class="fm-btn"/>').insertAfter(fm.$el.find('#fm-btn-elx-about'));
+    const item=new win.Common.UI.MenuItem({el,action:'eo-quit',caption:t('quit'),canFocused:false,iconCls:'menu__icon'});
++   el.children('a').find('.menu__icon').remove();el.children('a').prepend(bs.icon('exit',20,'menu-item-icon uni-scale'));
+    fm.items.push(item);this.items['eo-quit']=item;
+    item.on('click',()=>{fm.hide();return action('quit')});
+   }
+diff --git a/desktop/tabs.js b/desktop/tabs.js
+index 328dc69..00ba146 100644
+--- a/desktop/tabs.js
++++ b/desktop/tabs.js
+@@ -33,8 +33,10 @@
+   quick.hidden=!compact||!state.quick;
+   // Windows shows the icon of the app at the top left, GNOME does not
+   const app=document.querySelector('#app-icon'),kind={word:'documents',cell:'spreadsheets',slide:'presentations'}[type];
+-  app.hidden=!compact||document.documentElement.dataset.platform!=='windows';
+-  const appIcon='/example/local-assets/desktop-home/'+(active?.name&&!state.openInTabs&&kind?'apps/'+kind:'suite')+'.svg';if(!app.hidden&&app.getAttribute('src')!==appIcon)app.setAttribute('src',appIcon);
++  if(app){
++   app.hidden=!compact||document.documentElement.dataset.platform!=='windows';
++   const appIcon='/example/local-assets/desktop-home/'+(active?.name&&!state.openInTabs&&kind?'apps/'+kind:'suite')+'.svg';if(!app.hidden&&app.getAttribute('src')!==appIcon)app.setAttribute('src',appIcon);
++  }
+   for(const button of document.querySelectorAll('[data-quick]')){
+    const value=state.quick?.[button.dataset.quick];button.hidden=!compact||!value?.visible;button.disabled=!value?.enabled;button.title=value?.label||'';button.setAttribute('aria-label',value?.label||button.dataset.quick);
+    if(button===search&&!button.firstChild)button.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.5"/><path d="M10.2 10.2 14 14"/></svg>';
