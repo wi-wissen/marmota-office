@@ -13,7 +13,7 @@
   },
   "released": {
     "button": "Version {release} herunterladen",
-    "note": "Für Linux als Flatpak über <a href=\"https://flatpark.org\">Flatpark</a> (<span class=\"nb\">io.github.wi_wissen.MarmotaOffice</span>), für Windows 11 als Installer."
+    "note": "Für Linux als Flatpak über <a href=\"https://flatpark.org\">Flatpark</a> (<span class=\"nb\">net.wi7.MarmotaOffice</span>), für Windows 11 als Installer."
   },
   "choose": "Programm auswählen",
   "enlarge": "In voller Größe öffnen",

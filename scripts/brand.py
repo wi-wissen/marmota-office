@@ -10,7 +10,7 @@ import appicons
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NAME, SLUG = 'Marmota Office', 'marmota-office'
-APP_ID = 'io.github.wi_wissen.MarmotaOffice'
+APP_ID = 'net.wi7.MarmotaOffice'
 KEEP = re.compile(r'copyright|contributors|SPDX|leag1234|based on|modified version|\(c\)', re.I)
 
 

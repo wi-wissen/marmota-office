@@ -1,4 +1,4 @@
-id: io.github.wi_wissen.MarmotaOffice
+id: net.wi7.MarmotaOffice
 runtime: org.freedesktop.Platform
 runtime-version: "26.08"
 sdk: org.freedesktop.Sdk
@@ -35,13 +35,13 @@ modules:
       - install -Dm755 apply_extra.sh /app/bin/apply_extra
       - install -Dm755 marmota-office-wrapper /app/bin/marmota-office
       - install -Dm644 fonts.conf /app/etc/fonts/marmota.conf
-      - install -Dm644 -t /app/share/applications io.github.wi_wissen.MarmotaOffice.desktop io.github.wi_wissen.MarmotaOffice.*.desktop
-      - install -Dm644 -t /app/share/metainfo io.github.wi_wissen.MarmotaOffice.metainfo.xml
-      - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.wi_wissen.MarmotaOffice.svg io.github.wi_wissen.MarmotaOffice.[DSP]*.svg
-      - install -Dm644 io.github.wi_wissen.MarmotaOffice.mime.xml /app/share/mime/packages/io.github.wi_wissen.MarmotaOffice.xml
+      - install -Dm644 -t /app/share/applications net.wi7.MarmotaOffice.desktop net.wi7.MarmotaOffice.*.desktop
+      - install -Dm644 -t /app/share/metainfo net.wi7.MarmotaOffice.metainfo.xml
+      - install -Dm644 -t /app/share/icons/hicolor/scalable/apps net.wi7.MarmotaOffice.svg net.wi7.MarmotaOffice.[DSP]*.svg
+      - install -Dm644 net.wi7.MarmotaOffice.mime.xml /app/share/mime/packages/net.wi7.MarmotaOffice.xml
       # File icons: own small drawings for 16, 24 and 32 pixels, the large one for the rest.
       - |
-        for icon in io.github.wi_wissen.MarmotaOffice.file-*.svg; do
+        for icon in net.wi7.MarmotaOffice.file-*.svg; do
           name="${icon%.svg}"
           case "$name" in
             *-16|*-24|*-32) size="${name##*-}"; install -Dm644 "$icon" "/app/share/icons/hicolor/${size}x${size}/mimetypes/${name%-*}.svg" ;;
@@ -66,70 +66,70 @@ modules:
       - type: file
         path: fonts.conf
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.metainfo.xml
+        path: net.wi7.MarmotaOffice.metainfo.xml
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.desktop
+        path: net.wi7.MarmotaOffice.desktop
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.Documents.desktop
+        path: net.wi7.MarmotaOffice.Documents.desktop
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.Spreadsheets.desktop
+        path: net.wi7.MarmotaOffice.Spreadsheets.desktop
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.Presentations.desktop
+        path: net.wi7.MarmotaOffice.Presentations.desktop
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.svg
+        path: net.wi7.MarmotaOffice.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.Documents.svg
+        path: net.wi7.MarmotaOffice.Documents.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.Spreadsheets.svg
+        path: net.wi7.MarmotaOffice.Spreadsheets.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.Presentations.svg
+        path: net.wi7.MarmotaOffice.Presentations.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.mime.xml
+        path: net.wi7.MarmotaOffice.mime.xml
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-documents.svg
+        path: net.wi7.MarmotaOffice.file-documents.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-documents-16.svg
+        path: net.wi7.MarmotaOffice.file-documents-16.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-documents-24.svg
+        path: net.wi7.MarmotaOffice.file-documents-24.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-documents-32.svg
+        path: net.wi7.MarmotaOffice.file-documents-32.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-documents-template.svg
+        path: net.wi7.MarmotaOffice.file-documents-template.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-documents-template-16.svg
+        path: net.wi7.MarmotaOffice.file-documents-template-16.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-documents-template-24.svg
+        path: net.wi7.MarmotaOffice.file-documents-template-24.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-documents-template-32.svg
+        path: net.wi7.MarmotaOffice.file-documents-template-32.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets.svg
+        path: net.wi7.MarmotaOffice.file-spreadsheets.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-16.svg
+        path: net.wi7.MarmotaOffice.file-spreadsheets-16.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-24.svg
+        path: net.wi7.MarmotaOffice.file-spreadsheets-24.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-32.svg
+        path: net.wi7.MarmotaOffice.file-spreadsheets-32.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-template.svg
+        path: net.wi7.MarmotaOffice.file-spreadsheets-template.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-template-16.svg
+        path: net.wi7.MarmotaOffice.file-spreadsheets-template-16.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-template-24.svg
+        path: net.wi7.MarmotaOffice.file-spreadsheets-template-24.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-spreadsheets-template-32.svg
+        path: net.wi7.MarmotaOffice.file-spreadsheets-template-32.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-presentations.svg
+        path: net.wi7.MarmotaOffice.file-presentations.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-presentations-16.svg
+        path: net.wi7.MarmotaOffice.file-presentations-16.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-presentations-24.svg
+        path: net.wi7.MarmotaOffice.file-presentations-24.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-presentations-32.svg
+        path: net.wi7.MarmotaOffice.file-presentations-32.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-presentations-template.svg
+        path: net.wi7.MarmotaOffice.file-presentations-template.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-presentations-template-16.svg
+        path: net.wi7.MarmotaOffice.file-presentations-template-16.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-presentations-template-24.svg
+        path: net.wi7.MarmotaOffice.file-presentations-template-24.svg
       - type: file
-        path: io.github.wi_wissen.MarmotaOffice.file-presentations-template-32.svg
+        path: net.wi7.MarmotaOffice.file-presentations-template-32.svg

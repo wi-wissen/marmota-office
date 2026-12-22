@@ -4,11 +4,11 @@
 #
 #   scripts/flatpark.sh <release tar.gz> <folder> [url]
 #
-# <folder> becomes registry/io.github.wi_wissen.MarmotaOffice of a FlatPark checkout. Without a url it is the
+# <folder> becomes registry/net.wi7.MarmotaOffice of a FlatPark checkout. Without a url it is the
 # address of the file in the GitHub release of version.json; the file must be the one published there.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ID=io.github.wi_wissen.MarmotaOffice
+ID=net.wi7.MarmotaOffice
 [ $# -ge 2 ] || { sed -n '3,9p' "$0"; exit 1; }
 version="$(sed -E 's/.*"version": *"([^"]+)".*/\1/' "$ROOT/version.json")"
 url="${3:-https://github.com/wi-wissen/marmota-office/releases/download/v$version/$(basename "$1")}"

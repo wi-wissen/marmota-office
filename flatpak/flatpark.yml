@@ -1,10 +1,10 @@
-id: io.github.wi_wissen.MarmotaOffice
+id: net.wi7.MarmotaOffice
 name: Marmota Office
 summary: A free office suite that feels familiar
 website: https://marmota-office.wi7.net
 source_url: https://github.com/wi-wissen/marmota-office
 build:
-  manifest: io.github.wi_wissen.MarmotaOffice.yml
+  manifest: net.wi7.MarmotaOffice.yml
   branch: stable
   mode: extra-data
   arches: [x86_64]
