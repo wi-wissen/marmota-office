@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:10:50 +0000
+Subject: [PATCH] fix(presenter): ink reaches the other window
+
+---
+ .../main/app/presenter-view.js                | 34 +++++++++++++++++--
+ 1 file changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+index cd04caf7..e25c451e 100644
+--- a/apps/presentationeditor/main/app/presenter-view.js
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -64,7 +64,7 @@
+         '.pv #id_reporter_dem_controller{left:-9999px!important;visibility:hidden}.pv #dem_tooltip{display:none!important}' +
+         '.pv #id_main_parent{border:0!important}' +
+         '#pv,#pv *{box-sizing:border-box;user-select:none}#pv{position:absolute;inset:0;display:grid;padding:0 24px;gap:0 20px;' +
+-        'grid-template:56px 48px var(--pv-height,1fr) 72px minmax(0,1fr) / minmax(0,var(--pv-left,67fr)) 1px minmax(0,var(--pv-right,33fr))}' +
++        'grid-template:56px 48px var(--pv-height,1fr) 72px minmax(0,1fr) / minmax(0,var(--pv-left,72fr)) 1px minmax(0,var(--pv-right,28fr))}' +
+         '#pv button{font:inherit;color:inherit;background:none;border:0;border-radius:6px;padding:6px;display:inline-flex;align-items:center;gap:10px;cursor:pointer}' +
+         '#pv button:hover{background:#383838;color:#fff}#pv button:focus-visible{outline:2px solid #fff;outline-offset:1px}' +
+         '#pv button[aria-pressed=true]{background:#c43e1c;color:#fff}#pv button:disabled{opacity:.35;pointer-events:none}' +
+@@ -176,6 +176,30 @@
+             control.DemonstrationManager.Resize();
+         });
+     };
++    // Ink is sent between the two windows with the id of its slide, but each window numbers its slides itself:
++    // without a translation nothing drawn here reaches the audience, and the other way round.
++    var translateInk = function (receiver, from, to) {
++        var ids = function (editor) { return editor.WordControl.m_oLogicDocument.Slides.map(function (slide) { return slide.Id; }); };
++        var translate = function (e) {
++            if (e.translated || typeof e.data !== 'string' || e.data.indexOf('"annotation"') < 0) return;
++            try {
++                var message = JSON.parse(e.data), ink = message.reporter_command ? message.value : message.annotation;
++                var id = /^[^;]*/.exec(ink.value)[0], index = ink.type === 'change_track' ? -1 : ids(from).indexOf(id);
++                if (index < 0) return;
++                ink.value = ids(to)[index] + ink.value.slice(id.length);
++                e.stopImmediatePropagation();
++                var copy = new receiver.MessageEvent('message', { data: JSON.stringify(message), origin: e.origin, source: e.source });
++                copy.translated = true;
++                receiver.dispatchEvent(copy);
++            } catch (error) {}
++        };
++        receiver.addEventListener('message', translate, true);
++        window.addEventListener('beforeunload', function () { receiver.removeEventListener('message', translate, true); });
++    };
++    // no notices of the program above the slides
++    var hideNotices = function (hide) {
++        try { window.opener.parent.document.documentElement.classList.toggle('slide-show', hide); } catch (e) {}
++    };
+     var showNext = function () { if (ui.next.dataset.slide) ui.next.src = slideImage(parseInt(ui.next.dataset.slide, 10), 960); };
+     var isShown = function (index) { return control.DemonstrationManager.IsVisibleSlide(index); };
+     var notesOf = function (index) {
+@@ -379,7 +403,7 @@
+         button('larger', size, function () { setNotesSize(parseFloat(ui.notes.style.fontSize) + 2); });
+         button('smaller', size, function () { setNotesSize(parseFloat(ui.notes.style.fontSize) - 2); });
+         setNotesSize(store.get('pe-presenter-notes-size', 22));
+-        setSplit(store.get('pe-presenter-split', 67));
++        setSplit(store.get('pe-presenter-split', 72));
+ 
+         line.addEventListener('pointerdown', function (e) {
+             line.setPointerCapture(e.pointerId);
+@@ -429,6 +453,12 @@
+         tick();
+         setInterval(tick, 250);
+         loadPictures();
++        hideNotices(true);
++        window.addEventListener('beforeunload', function () { hideNotices(false); });
++        try {
++            translateInk(window.opener, api, window.opener.editor);
++            translateInk(window, window.opener.editor, api);
++        } catch (e) {}
+     };
+     var wait = setInterval(function () {
+         api = window.editor;
