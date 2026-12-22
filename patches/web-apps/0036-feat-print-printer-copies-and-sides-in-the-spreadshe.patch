@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 14:32:17 +0000
+Subject: [PATCH] feat(print): printer, copies and sides in the spreadsheet
+ print panel; embedded fonts in Presenter View
+
+---
+ apps/presentationeditor/main/app.reporter.js           | 2 ++
+ apps/spreadsheeteditor/main/app/view/FileMenuPanels.js | 4 ++--
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/apps/presentationeditor/main/app.reporter.js b/apps/presentationeditor/main/app.reporter.js
+index d9031725..29bb4c43 100644
+--- a/apps/presentationeditor/main/app.reporter.js
++++ b/apps/presentationeditor/main/app.reporter.js
+@@ -172,6 +172,8 @@ require([
+             }
+ 
+             Promise.all([session.controller.snapshot(), computerFonts()]).then(function(results) {
++                // the fonts embedded in the file
++                if (window.opener.EOEmbeddedFontsHand) window.opener.EOEmbeddedFontsHand(window);
+                 api.asc_openDocumentFromBytes(results[0].bytes);
+             }).catch(function(error) {
+                 console.error(error);
+diff --git a/apps/spreadsheeteditor/main/app/view/FileMenuPanels.js b/apps/spreadsheeteditor/main/app/view/FileMenuPanels.js
+index a6eb16fc..1cd02f2e 100644
+--- a/apps/spreadsheeteditor/main/app/view/FileMenuPanels.js
++++ b/apps/spreadsheeteditor/main/app/view/FileMenuPanels.js
+@@ -2894,7 +2894,7 @@ define([], function () {
+ 
+             var $markup = $(this.template({scope: this, isRTL: Common.UI.isRTL()}));
+ 
+-            if(this.mode.isDesktopApp) {
++            if(this.mode.isDesktopApp || this.mode.isElixirLocal) {
+                 this.cmbPrinter = new Common.UI.ComboBox({
+                     el: $markup.findById('#print-combo-printer'),
+                     menuStyle: 'width: 248px; max-height: 280px;',
+@@ -3589,7 +3589,7 @@ define([], function () {
+         applyMode: function() {
+             if (!this.mode || !this.$el) return;
+             this.$el.find('.header-settings')[this.mode.isEdit ? 'show' : 'hide']();
+-            !this.mode.isDesktopApp && this.$el.find('.desktop-settings').hide();
++            !(this.mode.isDesktopApp || this.mode.isElixirLocal) && this.$el.find('.desktop-settings').hide();
+         },
+ 
+         setApi: function(api) {

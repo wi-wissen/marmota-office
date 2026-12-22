@@ -20,6 +20,10 @@ scripts/words.py adds the words of words/de.txt to its German dictionaries
 (igerman98 by Björn Jacke, GPL-2.0 or GPL-3.0). scripts/brand.py corrects the clock
 of the spelling engine and the scrollbar defaults of the editors, and leaves out the help.
 
+desktop/mtx-decompressor.js (in patches/product) unpacks the fonts embedded in
+PowerPoint files: mtx-decompressor by ChristopherVR, MPL-2.0,
+https://github.com/ChristopherVR/mtx-decompressor
+
 Icons
 -----
 
