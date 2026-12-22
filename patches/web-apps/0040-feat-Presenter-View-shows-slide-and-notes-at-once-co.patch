@@ -1,0 +1,403 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 16:27:18 +0000
+Subject: [PATCH] feat: Presenter View shows slide and notes at once;
+ contextual tabs open and close with the selected object
+
+---
+ .../main/lib/component/ContextTabSwitch.js    |  42 ++++++
+ .../main/app/controller/ContextTabs.js        |  14 +-
+ .../main/app/view/ContextTabs.js              |   1 +
+ apps/presentationeditor/main/app.reporter.js  |   6 +
+ .../main/app/elixir-slide/ContextTabs.js      |  14 +-
+ .../main/app/presenter-first.js               | 124 ++++++++++++++++++
+ .../main/app/presenter-view.js                |   7 +
+ .../main/index.reporter.html                  |   2 +
+ .../main/index.reporter.html.deploy           |   2 +
+ .../main/app/controller/ExcelContextTabs.js   |  18 ++-
+ build/scripts/deploy-reporter.js              |   4 +-
+ 11 files changed, 226 insertions(+), 8 deletions(-)
+ create mode 100644 apps/common/main/lib/component/ContextTabSwitch.js
+ create mode 100644 apps/presentationeditor/main/app/presenter-first.js
+
+diff --git a/apps/common/main/lib/component/ContextTabSwitch.js b/apps/common/main/lib/component/ContextTabSwitch.js
+new file mode 100644
+index 00000000..d8885bb1
+--- /dev/null
++++ b/apps/common/main/lib/component/ContextTabSwitch.js
+@@ -0,0 +1,42 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Marmota Office contributors
++ * SPDX-License-Identifier: AGPL-3.0-only
++ *
++ * Common.UI.ContextTabSwitch: a contextual ribbon tab opens when an object is selected and closes with it: the tab used
++ * before comes back. Text is different, the tab for writing stays: a click into the text of a shape opens nothing, and
++ * going on in other text leaves the tab. Somebody who chooses another tab keeps it for as long as the object is selected.
++ *
++ *   var tabs = Common.UI.ContextTabSwitch({ isActive: fn(tab), open: fn(tab), back: fn() });
++ *   tabs.update(tab or null, key of the object, true when the cursor is in its text)   on every change of the selection
++ *   tabs.opened(tab, key)                                                              the tab was opened otherwise
++ */
++define(['core'], function () {
++    'use strict';
++    Common.UI.ContextTabSwitch = function (host) {
++        var current = null, object = null;
++        return {
++            update: function (tab, key, writing) {
++                if (!tab) { current = object = null; return; }
++                if (writing) {
++                    if (current && (key !== object || tab !== current)) {
++                        if (host.isActive(current)) host.back();
++                        current = object = null;
++                    }
++                    return;
++                }
++                if (tab !== current) host.open(tab);
++                current = tab;
++                object = key;
++            },
++            opened: function (tab, key) { current = tab; object = key; }
++        };
++    };
++
++    // The selected object and whether its text is being edited, from the drawing controller of an editor
++    Common.UI.ContextTabSwitch.selection = function (controller) {
++        try {
++            var shape = controller.selection.groupSelection ? controller.selection.groupSelection.selectedObjects[0] || controller.selectedObjects[0] : controller.selectedObjects[0];
++            return { key: shape ? shape.Id : null, writing: !!controller.getTargetDocContent() };
++        } catch (e) { return { key: null, writing: true }; }
++    };
++});
+diff --git a/apps/documenteditor/main/app/controller/ContextTabs.js b/apps/documenteditor/main/app/controller/ContextTabs.js
+index 07be30c2..1551d3a1 100644
+--- a/apps/documenteditor/main/app/controller/ContextTabs.js
++++ b/apps/documenteditor/main/app/controller/ContextTabs.js
+@@ -208,7 +208,7 @@ define([
+             if (active && vis[active] === false) this.toolbar.setTab(this._state.lastTab || 'home');
+ 
+             // an object was just inserted: open its tab
+-            var p = this._state.pending;
++            var p = this._state.pending, opened = null;
+             if (p) {
+                 if (Date.now() > p.until) this._state.pending = null;
+                 else {
+@@ -216,10 +216,20 @@ define([
+                               (p.kind === 'shape' && ctx.shape) || (p.kind === 'equation' && ctx.equation) || (p.kind === 'chart' && ctx.chart);
+                     if (hit) {
+                         this._state.pending = null;
+-                        if (!this.toolbar.isCompact()) this.toolbar.setTab(INSERT_TAB[p.kind]);
++                        opened = INSERT_TAB[p.kind];
++                        if (!this.toolbar.isCompact()) this.toolbar.setTab(opened);
+                     }
+                 }
+             }
++            var kind = ctx.chart ? 'chartdesign' : ctx.picture ? 'pictureformat' : ctx.shape ? 'shapeformat' : null;
++            var sel = Common.UI.ContextTabSwitch.selection(this.api.WordControl.m_oLogicDocument.DrawingObjects);
++            this.contextSwitch = this.contextSwitch || Common.UI.ContextTabSwitch({
++                isActive: function (tab) { return me.activeTab() === tab; },
++                open: function (tab) { me.toolbar.isCompact() || me.toolbar.setTab(tab); },
++                back: function () { me.toolbar.setTab(me._state.lastTab || 'home'); }
++            });
++            if (opened && opened === kind) this.contextSwitch.opened(kind, sel.key);
++            else this.contextSwitch.update(kind, sel.key, kind !== 'chartdesign' && sel.writing);
+         },
+ 
+         activeTab: function () {
+diff --git a/apps/documenteditor/main/app/view/ContextTabs.js b/apps/documenteditor/main/app/view/ContextTabs.js
+index 9d4d8983..807883db 100644
+--- a/apps/documenteditor/main/app/view/ContextTabs.js
++++ b/apps/documenteditor/main/app/view/ContextTabs.js
+@@ -24,6 +24,7 @@ define([
+     'common/main/lib/component/RibbonMirror',
+     'common/main/lib/component/WordArtRibbon',
+     'common/main/lib/component/ShapeStylesRibbon',
++    'common/main/lib/component/ContextTabSwitch',
+     'common/main/lib/component/ChartRibbon'
+ ], function () {
+     'use strict';
+diff --git a/apps/presentationeditor/main/app.reporter.js b/apps/presentationeditor/main/app.reporter.js
+index 4e3572fe..666154da 100644
+--- a/apps/presentationeditor/main/app.reporter.js
++++ b/apps/presentationeditor/main/app.reporter.js
+@@ -115,6 +115,12 @@ require([
+         'isRtlInterface': lang && (lang.lastIndexOf('ar', 0) === 0 || lang.lastIndexOf('he', 0) === 0)
+     });
+ 
++    // The show is running already. While this window gets its slides it must not send it back to the first one.
++    var send = api.sendFromReporter;
++    api.sendFromReporter = function(value) {
++        if (window.presenterViewReady || value === 'i:am:ready' || /"end"/.test(value)) return send.apply(this, arguments);
++    };
++
+     var setDocumentTitle = function(title) {
+         (title) && (window.document.title += (' - ' + title));
+     };
+diff --git a/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js b/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js
+index 3fbf723d..71327bcd 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js
++++ b/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js
+@@ -23,6 +23,7 @@ define([
+     'common/main/lib/component/ComboBorderSize',
+     'common/main/lib/component/WordArtRibbon',
+     'common/main/lib/component/ShapeStylesRibbon',
++    'common/main/lib/component/ContextTabSwitch',
+     'common/main/lib/component/ChartRibbon'
+ ], function () {
+     'use strict';
+@@ -535,11 +536,20 @@ define([
+             if (ctx.table) this.updateTable(ctx.table);
+             this._noApply = false;
+             if (active && vis[active] === false) this.tb.setTab(this._state.lastTab || 'home');
+-            var p = this._state.pending;
++            var p = this._state.pending, opened = null;
+             if (p) {
+                 if (Date.now() > p.until) this._state.pending = null;
+-                else if (vis[p.tab]) { this._state.pending = null; this.tb.isCompact() || this.tb.setTab(p.tab); }
++                else if (vis[p.tab]) { this._state.pending = null; this.tb.isCompact() || this.tb.setTab(p.tab); opened = p.tab; }
+             }
++            var kind = ctx.chart ? 'chartdesign' : ctx.picture ? 'pictureformat' : ctx.shape ? 'shapeformat' : null;
++            var selected = Common.UI.ContextTabSwitch.selection(this.api.WordControl.m_oLogicDocument.GetCurrentController());
++            this.contextSwitch = this.contextSwitch || Common.UI.ContextTabSwitch({
++                isActive: function (tab) { return me.activeTab() === tab; },
++                open: function (tab) { me.tb.isCompact() || me.tb.setTab(tab); },
++                back: function () { me.tb.setTab(me._state.lastTab || 'home'); }
++            });
++            if (opened && opened === kind) this.contextSwitch.opened(kind, selected.key);
++            else this.contextSwitch.update(kind, selected.key, kind !== 'chartdesign' && selected.writing);
+         },
+ 
+         updateSize: function (h, w, v) {
+diff --git a/apps/presentationeditor/main/app/presenter-first.js b/apps/presentationeditor/main/app/presenter-first.js
+new file mode 100644
+index 00000000..98d873a5
+--- /dev/null
++++ b/apps/presentationeditor/main/app/presenter-first.js
+@@ -0,0 +1,124 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Marmota Office contributors
++ * SPDX-License-Identifier: AGPL-3.0-only
++ *
++ * Presenter View before its engine is there. Loading the engine and laying out all slides takes seconds; the editor
++ * window that opened this one can draw every slide right away. So this page shows the current slide, the next one, the
++ * notes and the time at once, in the places of presenter-view.js, which takes over as soon as the engine is ready.
++ * The slides can already be changed.
++ */
++(function () {
++    'use strict';
++    var mask = document.getElementById('loading-mask'), editor, control, slides;
++    try {
++        editor = window.opener.editor;
++        control = editor.WordControl;
++        slides = control.m_oLogicDocument.Slides;
++        if (!mask || !slides.length) return;
++    } catch (e) { return; }
++
++    var german = lang === 'de', french = lang === 'fr', spanish = lang === 'es';
++    var words = {
++        next: german ? 'Nächste Folie' : french ? 'Diapositive suivante' : spanish ? 'Diapositiva siguiente' : 'Next slide',
++        slide: german ? 'Folie {0} von {1}' : french ? 'Diapositive {0} sur {1}' : spanish ? 'Diapositiva {0} de {1}' : 'Slide {0} of {1}',
++        none: german ? 'Keine Notizen' : french ? 'Aucune note' : spanish ? 'Sin notas' : 'No notes'
++    };
++    var stored = function (key, fallback) { try { return parseFloat(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; } };
++    var split = stored('pe-presenter-split', 72);
++    var style = document.createElement('style');
++    style.textContent = '#loading-mask *{box-sizing:border-box}.pf{position:absolute;inset:0;background:#1f1f1f;color:#e3e3e3;font:15px "Inter","Segoe UI",system-ui,Cantarell,sans-serif;display:grid;padding:0 24px;gap:0 20px;user-select:none;' +
++        'grid-template:56px 48px minmax(0,1fr) 72px / minmax(0,' + split + 'fr) 1px minmax(0,' + (100 - split) + 'fr)}' +
++        '.pf-top{grid-column:1/-1;border-bottom:1px solid #4a4a4a}.pf-time{display:flex;align-items:center;justify-content:space-between;font-size:21px;font-variant-numeric:tabular-nums}' +
++        '.pf-line{grid-column:2;grid-row:2/5;background:#4a4a4a;margin:12px 0}.pf-label{grid-column:3;grid-row:2;display:flex;align-items:center;font-size:19px}' +
++        '.pf-main{grid-column:1;grid-row:3/5;min-height:0;text-align:center}.pf-main img{display:block;margin:0 auto}.pf-position{height:72px;display:flex;align-items:center;justify-content:center;font-size:17px;font-variant-numeric:tabular-nums}' +
++        '.pf-side{grid-column:3;grid-row:3/5;min-height:0;display:flex;flex-direction:column}.pf-side img{width:100%;max-height:45vh;object-fit:contain;object-position:left top;border-radius:4px}' +
++        '.pf-notes{flex:1;min-height:0;overflow:hidden;margin-top:18px;padding:16px 4px 12px 0;border-top:1px solid #4a4a4a;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.4}';
++    document.head.appendChild(style);
++    var page = document.createElement('div'), part = function (name, parent, tag) {
++        var el = document.createElement(tag || 'div');
++        el.className = name;
++        (parent || page).appendChild(el);
++        return el;
++    };
++    page.className = 'pf';
++    part('pf-top');
++    var time = part('pf-time'), timer = part('', time, 'span'), clock = part('', time, 'span');
++    part('pf-line');
++    part('pf-label').textContent = words.next;
++    var main = part('pf-main'), picture = part('', main, 'img'), position = part('pf-position', main);
++    var side = part('pf-side'), next = part('', side, 'img'), notes = part('pf-notes', side);
++    notes.style.fontSize = stored('pe-presenter-notes-size', 22) + 'px';
++    mask.replaceChildren(page);
++
++    var state = window.presenterFirst = { since: Date.now(), steps: 0 }, shown = -1;
++    var live = function () {
++        var manager = control.DemonstrationManager, waiting = manager.waitReporterObject;
++        return Math.max(0, waiting ? waiting[1] || 0 : manager.SlideNum);
++    };
++    var notesOf = function (slide) {
++        try { return slide.notes.getBodyShape().getDocContent().GetText({ ParaSeparator: '\n', NewLineSeparator: '\n' }).replace(/\s+$/, ''); } catch (e) { return ''; }
++    };
++    // the editor window underlines spelling mistakes, a slide show does not
++    var image = function (index, width) {
++        var pen = window.opener.AscCommon.CGraphics.prototype, lines = pen.DrawSpellingLine;
++        pen.DrawSpellingLine = function () {};
++        try { return editor.asc_getSlideImage(index, width) || ''; } finally { pen.DrawSpellingLine = lines; }
++    };
++    var size = function () {
++        var ratio = control.m_oLogicDocument.GetWidthMM() / control.m_oLogicDocument.GetHeightMM();
++        var width = Math.floor(Math.min(main.clientWidth, Math.max(90, innerHeight - main.getBoundingClientRect().top - 72) * ratio));
++        picture.style.width = width + 'px';
++        picture.style.height = Math.floor(width / ratio) + 'px';
++        return width;
++    };
++    var draw = function () {
++        var index = live();
++        if (index === shown) return;
++        shown = index;
++        var following = index + 1;
++        while (slides[following] && !slides[following].isVisible()) following++;
++        picture.src = image(Math.min(index, slides.length - 1), Math.min(2560, size() * (window.devicePixelRatio || 1)));
++        next.style.visibility = slides[following] ? '' : 'hidden';
++        if (slides[following]) next.src = image(following, 960);
++        position.textContent = words.slide.replace('{0}', Math.min(index + 1, slides.length)).replace('{1}', slides.length);
++        notes.textContent = slides[index] && notesOf(slides[index]) || words.none;
++    };
++    var two = function (n) { return (n < 10 ? '0' : '') + n; };
++    var tick = function () {
++        var seconds = Math.floor((Date.now() - state.since) / 1000);
++        timer.textContent = Math.floor(seconds / 3600) + ':' + two(Math.floor(seconds / 60) % 60) + ':' + two(seconds % 60);
++        clock.textContent = new Date().toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
++    };
++    var tell = function (command) { window.opener.postMessage(JSON.stringify({ reporter_command: command }), '*'); };
++    var move = function (command) {
++        var before = live();
++        tell(command);
++        setTimeout(function () {
++            // an animation of the slide is one step on the same slide; the engine catches up on them
++            state.steps = live() !== before ? 0 : Math.max(0, state.steps + (command === 'next' ? 1 : -1));
++            draw();
++        }, 0);
++    };
++    var keys = function (e) {
++        if (e.ctrlKey || e.metaKey || e.altKey) return;
++        if (e.key === 'Escape') tell('end');
++        else if (/^(ArrowRight|ArrowDown|PageDown|Enter| |n|N)$/.test(e.key)) move('next');
++        else if (/^(ArrowLeft|ArrowUp|PageUp|Backspace|p|P)$/.test(e.key)) move('prev');
++        else return;
++        e.preventDefault();
++        e.stopImmediatePropagation();
++    };
++    var click = function () { move('next'); };
++    picture.addEventListener('click', click);
++    window.addEventListener('keydown', keys, true);
++    window.addEventListener('resize', size);
++    var clockwork = setInterval(tick, 250);
++    state.end = function () {
++        window.removeEventListener('keydown', keys, true);
++        window.removeEventListener('resize', size);
++        clearInterval(clockwork);
++        style.remove();
++    };
++    tick();
++    draw();
++})();
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+index e1a77124..0ba06256 100644
+--- a/apps/presentationeditor/main/app/presenter-view.js
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -460,6 +460,13 @@
+         try {
+             var live = window.opener.editor.WordControl.DemonstrationManager.SlideNum;
+             if (live > 0 && live !== control.DemonstrationManager.SlideNum) control.DemonstrationManager.GoToSlide(live, true);
++            // what happened before the engine was ready (presenter-first.js)
++            var before = window.presenterFirst;
++            if (before) {
++                before.end();
++                if (running()) control.reporterTimerLastStart = before.since;
++                for (var i = 0; i < before.steps; i++) control.DemonstrationManager.OnNextSlideAnimPlayer();
++            }
+         } catch (e) {}
+         window.presenterViewReady = true;
+         update(Math.max(0, control.DemonstrationManager.SlideNum || 0));
+diff --git a/apps/presentationeditor/main/index.reporter.html b/apps/presentationeditor/main/index.reporter.html
+index 58042557..16badb64 100644
+--- a/apps/presentationeditor/main/index.reporter.html
++++ b/apps/presentationeditor/main/index.reporter.html
+@@ -224,6 +224,8 @@
+         }
+     </script>
+ 
++    <script src="app/presenter-first.js?__inline=true"></script>
++
+     <script type="text/javascript" src="../../../vendor/jquery/jquery.min.js"></script>
+     <script type="text/javascript" src="../../../vendor/xregexp/xregexp-all-min.js"></script>
+     
+diff --git a/apps/presentationeditor/main/index.reporter.html.deploy b/apps/presentationeditor/main/index.reporter.html.deploy
+index 717d6d3e..3a0f5a66 100644
+--- a/apps/presentationeditor/main/index.reporter.html.deploy
++++ b/apps/presentationeditor/main/index.reporter.html.deploy
+@@ -217,6 +217,8 @@
+         }
+     </script>
+ 
++    <script src="app/presenter-first.js?__inline=true"></script>
++
+     <script>
+         window.requireTimeourError = function(){
+             var reqerr;
+diff --git a/apps/spreadsheeteditor/main/app/controller/ExcelContextTabs.js b/apps/spreadsheeteditor/main/app/controller/ExcelContextTabs.js
+index f90c0e89..c8147c5e 100644
+--- a/apps/spreadsheeteditor/main/app/controller/ExcelContextTabs.js
++++ b/apps/spreadsheeteditor/main/app/controller/ExcelContextTabs.js
+@@ -18,13 +18,19 @@ define([
+     'core',
+     'common/main/lib/component/Button',
+     'common/main/lib/component/RibbonMirror',
+-    'common/main/lib/component/ChartRibbon'
++    'common/main/lib/component/ChartRibbon',
++    'common/main/lib/component/ContextTabSwitch'
+ ], function () {
+     'use strict';
+ 
+     SSE.Controllers.ExcelContextTabs = Backbone.Controller.extend(_.extend({
+         initialize: function () {
+             Common.NotificationCenter.on('app:ready', _.bind(this.onAppReady, this));
++            var me = this;
++            this.lastTab = 'home';
++            this.addListeners({'Toolbar': {'tab:active': function (tab) {
++                if (['chartdesign', 'chartformat', 'shapeformat', 'pictureformat'].indexOf(tab) < 0) me.lastTab = tab;
++            }}});
+         },
+ 
+         ctrl: function (n) { return this.getApplication().getController(n); },
+@@ -170,9 +176,17 @@ define([
+                 if (me.state[tab] === on) return;
+                 me.state[tab] = on;
+                 changed = true;
+-                if (!on && tb.isTabActive(tab)) tb.setTab('home');
++                if (!on && tb.isTabActive(tab)) tb.setTab(me.lastTab || 'home');
+                 tb.setVisible(tab, on);
+             });
++            var kind = want.chartdesign ? 'chartdesign' : want.pictureformat ? 'pictureformat' : want.shapeformat ? 'shapeformat' : null, key = null;
++            try { key = this.api.wb.getWorksheet().objectRender.controller.selectedObjects[0].Id; } catch (e) {}
++            this.contextSwitch = this.contextSwitch || Common.UI.ContextTabSwitch({
++                isActive: function (tab) { return tb.isTabActive(tab); },
++                open: function (tab) { tb.isCompact() || tb.setTab(tab); },
++                back: function () { tb.setTab(me.lastTab || 'home'); }
++            });
++            this.contextSwitch.update(kind, key, type === T.RangeShapeText);
+             if (this.openOnNext && want[this.openOnNext]) {
+                 tb.setTab(this.openOnNext);
+                 this.openOnNext = null;
+diff --git a/build/scripts/deploy-reporter.js b/build/scripts/deploy-reporter.js
+index 4fd316bd..ab965681 100644
+--- a/build/scripts/deploy-reporter.js
++++ b/build/scripts/deploy-reporter.js
+@@ -54,9 +54,9 @@ const PREAMBLE = [
+     ` */`,
+ ].join('\n');
+ 
+-// app/presenter-view.js is inlined into index.reporter.html by inline-svgs.js
++// app/presenter-first.js and app/presenter-view.js are inlined into index.reporter.html by inline-svgs.js
+ const MAIN  = path.join('apps', 'presentationeditor', 'main');
+-const FILES = [path.join(MAIN, 'app.reporter.js'), path.join(MAIN, 'app', 'presenter-view.js'),
++const FILES = [path.join(MAIN, 'app.reporter.js'), path.join(MAIN, 'app', 'presenter-first.js'), path.join(MAIN, 'app', 'presenter-view.js'),
+     path.join('apps', 'common', 'main', 'lib', 'elixir-localfonts', 'Core.js')]; // loaded by app.reporter.js
+ 
+ (async () => {
