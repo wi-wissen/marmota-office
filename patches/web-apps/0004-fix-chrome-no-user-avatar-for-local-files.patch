@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:34:10 +0000
+Subject: [PATCH] fix(chrome): no user avatar for local files
+
+---
+ apps/common/main/lib/view/Header.js | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/apps/common/main/lib/view/Header.js b/apps/common/main/lib/view/Header.js
+index c3842a88..ccfa9127 100644
+--- a/apps/common/main/lib/view/Header.js
++++ b/apps/common/main/lib/view/Header.js
+@@ -962,7 +962,8 @@ define([
+                             me.btnUserName.cmpEl.removeClass('hidden');
+                         } else {
+                             me.elUserName = $html.find('.btn-current-user');
+-                            me.elUserName.removeClass('hidden');
++                            // local files have no signed-in user
++                            !(config.customization && config.customization.elixirLocal) && me.elUserName.removeClass('hidden');
+                         }
+                         $btnUserName = $html.find('.color-user-name');
+                         me.setUserName(me.options.userName);
+@@ -1068,7 +1069,7 @@ define([
+                     }
+                     else {
+                         me.elUserName = $html.find('.btn-current-user');
+-                        me.elUserName.removeClass('hidden');
++                        !(config.customization && config.customization.elixirLocal) && me.elUserName.removeClass('hidden');
+                     }
+                     $btnUserName = $html.find('.color-user-name');
+                     me.setUserName(me.options.userName);

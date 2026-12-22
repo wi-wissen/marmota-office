@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:34:43 +0000
+Subject: [PATCH] feat(theme): one accent colour per editor, neutral icon
+ colours for dark themes
+
+---
+ .../elixiroffice/assets/less/overrides/office.less   | 12 ++++++++++++
+ .../theme/elixiroffice/assets/less/theme.less        |  3 ++-
+ .../web-apps/theme/elixiroffice/meta/config.json     |  7 +++++++
+ 3 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less
+index 4faafbc..ddc8081 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less
+@@ -423,3 +423,15 @@ body.theme-night {
+     --canvas-cell-title-border-selected: #5c5c5c;
+     --canvas-cell-selection-border: @elixir-accent-dark;
+ }
++
++// --------------------------------------------------------------------------
++// Neutral colours of the toolbar icons, for light and dark backgrounds
++// --------------------------------------------------------------------------
++:root body.theme-night,
++:root body.theme-dark,
++:root body.theme-contrast-dark {
++    --marmota-ink: #d6d6d4;
++    --marmota-paper: #33332f;
++    --marmota-grey: #a09e9b;
++    --marmota-light: #5c5b59;
++}
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/theme.less b/branding/web-apps/theme/elixiroffice/assets/less/theme.less
+index 2e48bc9..b725d0e 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/theme.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/theme.less
+@@ -29,7 +29,8 @@
+ 
+ // Single accent colour of the UI (tabs, focus rings, primary buttons,
+ // sliders, selection outlines). Change it here only.
+-@elixir-accent: @nc-primary;
++// One per editor: "accent" in meta/config.json (build/theme.config.mjs).
++@elixir-accent: @theme-editor-accent;
+ 
+ // Override brand colors
+ @brand-primary: @elixir-accent;
+diff --git a/branding/web-apps/theme/elixiroffice/meta/config.json b/branding/web-apps/theme/elixiroffice/meta/config.json
+index 7946432..a6666f4 100644
+--- a/branding/web-apps/theme/elixiroffice/meta/config.json
++++ b/branding/web-apps/theme/elixiroffice/meta/config.json
+@@ -1,4 +1,11 @@
+ {
++  "accent": {
++    "documenteditor": "#185abd",
++    "spreadsheeteditor": "#107c41",
++    "presentationeditor": "#c43e1c",
++    "pdfeditor": "#b30b00",
++    "default": "#185abd"
++  },
+   "company_name": "ElixirOffice",
+   "publisher_name": "ElixirOffice",
+   "publisher_url": "",

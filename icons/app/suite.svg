@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="fell" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#b88055"/><stop offset="1" stop-color="#dca878"/></linearGradient>
+    <linearGradient id="kappe" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#54423a"/><stop offset="1" stop-color="#7d6252"/></linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#63d98a"/><stop offset="1" stop-color="#179a5c"/></linearGradient>
+    <linearGradient id="o" x1="1" y1="0" x2="0" y2="1"><stop stop-color="#ffb74a"/><stop offset="1" stop-color="#ef6418"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4fb2ff"/><stop offset="1" stop-color="#1b69cf"/></linearGradient>
+    <clipPath id="kopf"><path d="M64 8C90 8 103 21 104 42C105 54 112 60 112 74C112 96 92 106 64 106C36 106 16 96 16 74C16 60 23 54 24 42C25 21 38 8 64 8z"/></clipPath>
+  </defs>
+  <!-- Ohren -->
+  <g fill="#54423a"><circle cx="21" cy="38" r="11"/><circle cx="107" cy="38" r="11"/></g>
+  <g fill="#dca878"><circle cx="19" cy="38" r="5"/><circle cx="109" cy="38" r="5"/></g>
+  <!-- Kopf mit Kappe und heller Schnauze -->
+  <g clip-path="url(#kopf)">
+    <path d="M0 0h128v128H0z" fill="url(#fell)"/>
+    <path d="M0 0h128v52C108 38 86 36 64 36S20 38 0 52z" fill="url(#kappe)"/>
+    <path d="M64 40C70 40 74 44 79 49C88 55 93 62 93 71C93 83 84 90 75 90C70 90 66 88 64 84C62 88 58 90 53 90C44 90 35 83 35 71C35 62 40 55 49 49C54 44 58 40 64 40z" fill="#fff3e4"/>
+  </g>
+  <!-- Augen und Nase -->
+  <g fill="#2b1a16"><circle cx="35" cy="56" r="6.5"/><circle cx="93" cy="56" r="6.5"/><path d="M57 55h14c4 0 5 3.5 2.5 6l-6 5.500c-2 1.8-5 1.8-7 0l-6-5.500C52 58.5 53 55 57 55z"/></g>
+  <path d="M64 66v18" stroke="#2b1a16" stroke-width="3" stroke-linecap="round"/>
+  <!-- drei Farben -->
+  <path d="M8 98C8 88 18 84 30 88C48 94 62 104 70 120H24a16 16 0 0 1-16-16z" fill="url(#g)"/>
+  <path d="M120 98C120 88 110 84 98 88C80 94 66 104 58 120h46a16 16 0 0 0 16-16z" fill="url(#o)"/>
+  <path d="M14 116.500C30 104 46 99 64 99s34 5 50 17.500c-3 2.3-6 3.5-10 3.500H24c-4 0-7-1.2-10-3.500z" fill="url(#b)"/>
+</svg>

@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:33:35 +0000
+Subject: [PATCH] feat(window): integrated title bar on Linux and Windows by
+ default
+
+---
+ desktop/main.cjs                     | 6 +++---
+ desktop/window-chrome.cjs            | 8 ++++----
+ tests/desktop/tabs-host.test.cjs     | 2 +-
+ tests/desktop/window-chrome.test.cjs | 8 +++++---
+ 4 files changed, 13 insertions(+), 11 deletions(-)
+
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 730005c..280912c 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -57,7 +57,7 @@ safety.install(process,console,async()=>{
+ let preferences,recovery,geometryTimer,releaseNotice,preferenceWriteQueue=Promise.resolve();
+ const windowState=require('./window-state.cjs');
+ function chromeOptions(){
+- return {platform:process.platform,customTitleBar:settings.customTitleBar===true,
++ return {platform:process.platform,customTitleBar:settings.customTitleBar!==false,
+   overlayAvailable:typeof BrowserWindow.prototype.setTitleBarOverlay==='function',
+   displayBackend:app.commandLine.getSwitchValue?.('ozone-platform')||process.env.XDG_SESSION_TYPE||(process.env.DISPLAY&&!process.env.WAYLAND_DISPLAY?'x11':'unknown')};
+ }
+@@ -1324,7 +1324,7 @@ async function start() {
+    });
+   });
+   handle('window-options',()=>({
+-    customTitleBar:settings.customTitleBar===true,
++    customTitleBar:settings.customTitleBar!==false,
+     showQuickAccess:settings.showQuickAccess!==false,
+     rememberWindowPlacement:settings.rememberWindowPlacement!==false,
+     openInTabs:settings.openInTabs===true,showHomeTab:settings.showHomeTab===true,
+@@ -1337,7 +1337,7 @@ async function start() {
+     if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid window settings');
+     for(const key of ['showQuickAccess','customTitleBar','openInTabs','showHomeTab','rememberWindowPlacement','keepReadyInBackground','hardwareAcceleration'])if(key in value&&typeof value[key]!=='boolean')throw Error('Invalid window settings');
+     if(!['showQuickAccess','customTitleBar','openInTabs','showHomeTab','rememberWindowPlacement','keepReadyInBackground','hardwareAcceleration'].some(key=>key in value))throw Error('Invalid window settings');
+-    if(value.customTitleBar&&settings.customTitleBar!==true&&!tabHost.compactAvailable())throw Error(t('nativeTitleBarUnavailable'));
++    if(value.customTitleBar&&settings.customTitleBar===false&&!tabHost.compactAvailable())throw Error(t('nativeTitleBarUnavailable'));
+     for(const key of ['showQuickAccess','customTitleBar','openInTabs','showHomeTab','rememberWindowPlacement','keepReadyInBackground','hardwareAcceleration'])if(key in value)settings[key]=value[key];
+     if('rememberWindowPlacement' in value){
+       clearTimeout(geometryTimer);geometryTimer=null;
+diff --git a/desktop/window-chrome.cjs b/desktop/window-chrome.cjs
+index 6dd449e..64dcf2d 100644
+--- a/desktop/window-chrome.cjs
++++ b/desktop/window-chrome.cjs
+@@ -1,10 +1,10 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 'use strict';
+ const COMPACT_HEIGHT=36;
+-// The compact Linux/X11 frame is opt-in. Unqualified platforms keep the system frame;
+-// callers must verify overlay support before offering the Linux preference.
+-function policy({platform=process.platform,customTitleBar=false,overlayAvailable=false,displayBackend='x11'}={}){
+- const available=platform==='linux'&&displayBackend==='x11'&&overlayAvailable===true;
++// Documents carry their own title bar on Linux (X11 and Wayland) and Windows, with the native window
++// buttons drawn over it. macOS and platforms without overlay support keep the system frame.
++function policy({platform=process.platform,customTitleBar=false,overlayAvailable=false}={}){
++ const available=['linux','win32'].includes(platform)&&overlayAvailable===true;
+  const compact=available&&customTitleBar===true;
+  const windowOptions=compact?{titleBarStyle:'hidden',titleBarOverlay:Object.freeze({height:COMPACT_HEIGHT})}:{};
+  return Object.freeze({available,effectiveFrame:compact?'compact':'native',titleHeight:compact?COMPACT_HEIGHT:0,windowOptions:Object.freeze(windowOptions)});
+diff --git a/tests/desktop/tabs-host.test.cjs b/tests/desktop/tabs-host.test.cjs
+index 39a477e..bb118b4 100644
+--- a/tests/desktop/tabs-host.test.cjs
++++ b/tests/desktop/tabs-host.test.cjs
+@@ -214,7 +214,7 @@ for(const openInTabs of [false,true])test('compact native overlay reserves exact
+  const value=await f.request(f.owner,'initial');assert.equal(value.state.effectiveFrame,'compact');assert.equal(value.state.titleHeight,36);
+  f.host.setTabbed(f.owner,!openInTabs);assert.equal(document.view.bounds.y,36);
+ });
+-for(const platform of ['win32','darwin'])test('unqualified '+platform+' retains native frame and normal document bounds',async()=>{
++for(const platform of ['darwin'])test('unqualified '+platform+' retains native frame and normal document bounds',async()=>{
+  const f=setup({compact:true,openInTabs:false,platform});await f.owner.ready;const document=f.host.addDocument(f.owner);
+  assert.equal(Object.hasOwn(f.owner.window.options,'titleBarStyle'),false);assert.equal(document.view.bounds.y,0);
+  assert.equal((await f.request(f.owner,'initial')).state.effectiveFrame,'native');
+diff --git a/tests/desktop/window-chrome.test.cjs b/tests/desktop/window-chrome.test.cjs
+index e9911bc..3442f8b 100644
+--- a/tests/desktop/window-chrome.test.cjs
++++ b/tests/desktop/window-chrome.test.cjs
+@@ -8,7 +8,7 @@ for(const platform of ['linux','win32','darwin','freebsd',undefined]){
+   assert.equal(result.effectiveFrame,'native');assert.equal(result.titleHeight,0);assert.deepEqual(result.windowOptions,{});
+  });
+ }
+-for(const platform of ['win32','darwin','freebsd']){
++for(const platform of ['darwin','freebsd']){
+  test(platform+' automatically falls back even for a stored custom preference',()=>{
+   const result=policy({platform,customTitleBar:true,overlayAvailable:true});
+   assert.equal(result.available,false);assert.equal(result.effectiveFrame,'native');assert.deepEqual(result.windowOptions,{});
+@@ -39,7 +39,9 @@ test('the pure frame policy cannot mutate its caller or own document/layout geom
+  assert.deepEqual(input,before);
+  for(const key of ['x','y','width','height','webPreferences','openInTabs','showHomeTab'])assert.equal(Object.hasOwn(result.windowOptions,key),false);
+ });
+-for(const displayBackend of ['wayland','auto','unknown'])test('unqualified Linux '+displayBackend+' retains native controls',()=>{
+- const result=policy({platform:'linux',customTitleBar:true,overlayAvailable:true,displayBackend});
++for(const platform of ['linux','win32'])test(platform+' offers the compact frame',()=>{
++ const result=policy({platform,customTitleBar:true,overlayAvailable:true});
++ assert.equal(result.available,true);assert.equal(result.effectiveFrame,'compact');
++});
+  assert.equal(result.available,false);assert.equal(result.effectiveFrame,'native');
+ });

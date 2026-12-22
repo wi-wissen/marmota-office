@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:45:41 +0000
+Subject: [PATCH] fix(minitoolbar): readable at once after a selection, like
+ Word
+
+---
+ .../main/app/controller/MiniToolbar.js          | 17 +++++++----------
+ 1 file changed, 7 insertions(+), 10 deletions(-)
+
+diff --git a/apps/documenteditor/main/app/controller/MiniToolbar.js b/apps/documenteditor/main/app/controller/MiniToolbar.js
+index f9dfbace..2ac3d43a 100644
+--- a/apps/documenteditor/main/app/controller/MiniToolbar.js
++++ b/apps/documenteditor/main/app/controller/MiniToolbar.js
+@@ -39,7 +39,7 @@ define([
+     'use strict';
+ 
+     var FADE_DISTANCE = 150;   // px: the toolbar disappears beyond this distance from the pointer
+-    var IDLE_OPACITY = 0.55;   // opacity right after the selection, before the pointer comes close
++    var NEAR_DISTANCE = 60;    // px: fully opaque up to this distance, then it fades out
+ 
+     DE.Controllers.MiniToolbar = Backbone.Controller.extend({
+         initialize: function() {
+@@ -251,7 +251,7 @@ define([
+                 this.hide();
+                 return;
+             }
+-            this.showAt(x, y, false);
++            this.showAt(x, y);
+         },
+ 
+         onContextMenu: function(event) {
+@@ -279,7 +279,7 @@ define([
+             $el.css({left: Math.max(4, Math.min(left, maxLeft)), top: Math.max(4, Math.min(top, maxTop))});
+         },
+ 
+-        showAt: function(x, y, opaque) {
++        showAt: function(x, y) {
+             this.view.setTableMode(false);
+             this.syncState();
+             var $el = this.view.$el.addClass('visible');
+@@ -289,7 +289,7 @@ define([
+             if (top < $('#editor_sdk').offset().top + 4) top = y + 22;
+             this.place(x - 24, top);
+             this.fromMenu = false;
+-            this.setOpacity(opaque ? 1 : IDLE_OPACITY);
++            this.setOpacity(1);
+             this.onMouseMove(x, y);
+         },
+ 
+@@ -311,16 +311,14 @@ define([
+             var off = $el.offset(), w = $el.outerWidth(), h = $el.outerHeight();
+             var dx = Math.max(off.left - x, 0, x - (off.left + w)), dy = Math.max(off.top - y, 0, y - (off.top + h));
+             var d = Math.sqrt(dx * dx + dy * dy);
+-            if (d === 0 || this.isMenuOpen()) {
++            if (d <= NEAR_DISTANCE || this.isMenuOpen()) {
+                 this.setOpacity(1);
+             } else if (d > FADE_DISTANCE) {
+                 this.hide();
+             } else {
+-                // closer is more opaque; fully opaque only under the pointer
+-                var k = 1 - d / FADE_DISTANCE;
+-                this.setOpacity(Math.max(0.1, this.wasNear ? Math.min(0.95, k) : IDLE_OPACITY * (0.5 + k / 2)));
++                // readable at once, like Word; only moving away fades it
++                this.setOpacity(Math.max(0.1, 1 - (d - NEAR_DISTANCE) / (FADE_DISTANCE - NEAR_DISTANCE)));
+             }
+-            if (d < 30) this.wasNear = true;
+         },
+ 
+         isMenuOpen: function() {
+@@ -336,7 +334,6 @@ define([
+             if (!$el || !$el.hasClass('visible')) return;
+             if (!force && this.isMenuOpen()) return;
+             $el.removeClass('visible');
+-            this.wasNear = false;
+             this.fromMenu = false;
+         },
+ 

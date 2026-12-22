@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:44:00 +0000
+Subject: [PATCH] feat(theme): flat document scrollbars
+
+---
+ .../assets/less/overrides/office.less           | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less
+index ddc8081..f135072 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less
+@@ -435,3 +435,20 @@ body.theme-night {
+     --marmota-grey: #a09e9b;
+     --marmota-light: #5c5b59;
+ }
++
++// --------------------------------------------------------------------------
++// Document scrollbars (drawn by sdkjs): one flat thumb, no grip lines
++// --------------------------------------------------------------------------
++.marmota-scrollbar(@thumb, @hover, @pressed) {
++    --canvas-scroll-thumb: @thumb;
++    --canvas-scroll-thumb-border: @thumb;
++    --canvas-scroll-thumb-target: @thumb;
++    --canvas-scroll-thumb-hover: @hover;
++    --canvas-scroll-thumb-border-hover: @hover;
++    --canvas-scroll-thumb-target-hover: @hover;
++    --canvas-scroll-thumb-pressed: @pressed;
++    --canvas-scroll-thumb-border-pressed: @pressed;
++    --canvas-scroll-thumb-target-pressed: @pressed;
++}
++:root body.theme-white { .marmota-scrollbar(#c1c1c1, #9b9b9b, #7f7f7f); }
++:root body.theme-night { .marmota-scrollbar(#5c5c5c, #7a7a7a, #939393); }

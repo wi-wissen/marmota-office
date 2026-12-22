@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:43:26 +0000
+Subject: [PATCH] feat(icons): own icon for the new sheet button
+
+---
+ apps/spreadsheeteditor/main/app/template/StatusBar.template | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/spreadsheeteditor/main/app/template/StatusBar.template b/apps/spreadsheeteditor/main/app/template/StatusBar.template
+index 4236f8af..dfc9e03e 100644
+--- a/apps/spreadsheeteditor/main/app/template/StatusBar.template
++++ b/apps/spreadsheeteditor/main/app/template/StatusBar.template
+@@ -5,7 +5,7 @@
+         <button id="status-btn-tabnext" type="button" class="btn small btn-toolbar" data-hint="0" data-hint-direction="top" data-hint-offset="small" data-hint-title="J"><svg class="icon uni-scale"><use href="#btn-nextitem"></use></svg></button>
+     </div>
+     <div id="status-addtabs-box" class="status-group cnt-flex-center">
+-        <button id="status-btn-addtab" type="button" class="btn small btn-toolbar" data-hint="0" data-hint-direction="top" data-hint-offset="small" data-hint-title="X"><svg class="icon uni-scale"><use href="#btn-zoomup"></use></svg></button>
++        <button id="status-btn-addtab" type="button" class="btn small btn-toolbar" data-hint="0" data-hint-direction="top" data-hint-offset="small" data-hint-title="X"><svg class="icon uni-scale"><use href="#btn-addtab"></use></svg></button>
+         <div class="cnt-tabslist">
+             <button id="status-btn-tabslist" type="button" class="btn small btn-toolbar dropdown-toggle" data-toggle="dropdown" data-hint="0" data-hint-direction="top" data-hint-offset="small" data-hint-title="N"><svg class="icon uni-scale"><use href="#btn-sheet-list"></use></svg></button>
+         </div>

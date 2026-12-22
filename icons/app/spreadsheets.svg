@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="k" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1c9a5c"/><stop offset="1" stop-color="#0b6a42"/></linearGradient>
+    <linearGradient id="z" gradientUnits="userSpaceOnUse" x1="12" y1="44" x2="116" y2="116"><stop stop-color="#63d98a"/><stop offset="1" stop-color="#179a5c"/></linearGradient>
+    <linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e2fbe2"/><stop offset="1" stop-color="#94e8a8"/></linearGradient>
+    <clipPath id="form"><rect x="12" y="12" width="104" height="104" rx="16"/></clipPath>
+  </defs>
+  <g clip-path="url(#form)">
+    <!-- Kopfzeile -->
+    <rect x="12" y="12" width="104" height="26" rx="3" fill="url(#k)"/>
+    <!-- Zellen -->
+    <g fill="url(#z)"><rect x="12" y="43" width="31" height="34" rx="3"/><rect x="12" y="82" width="31" height="34" rx="3"/><rect x="48" y="82" width="31" height="34" rx="3"/><rect x="84" y="82" width="32" height="34" rx="3"/></g>
+  </g>
+  <!-- aktive Zelle -->
+  <rect x="48" y="43" width="76" height="34" rx="8" fill="url(#a)"/><rect x="60" y="55" width="36" height="10" rx="5" fill="#178a52"/>
+</svg>

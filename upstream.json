@@ -1,0 +1,17 @@
+{
+  "product": {
+    "repository": "https://github.com/leag1234/elixiroffice.git",
+    "commit": "3e90ebb1d5e9bee782a34caf4079a6a90234c3bd"
+  },
+  "web-apps": {
+    "repository": "https://github.com/leag1234/web-apps.git",
+    "commit": "9e7988714fc4336cf8e849f0234f6a619e5cdfa3",
+    "productVersion": "9.3.4",
+    "buildNumber": 60
+  },
+  "release": {
+    "version": "0.9.9",
+    "url": "https://github.com/leag1234/elixiroffice/releases/download/v0.9.9/ElixirOffice-0.9.9-x86_64.AppImage",
+    "sha256": "9e702027ebbee81285ee71c01103e0f47a8156518397825b65d43c6db5f2e77c"
+  }
+}

@@ -1,0 +1,72 @@
+{
+ "de": {
+  "btn-bold": "cmd/de/lc_bold.svg",
+  "btn-italic": "cmd/de/lc_italic.svg"
+ },
+ "es": {
+  "btn-bold": "cmd/es/lc_bold.svg",
+  "btn-italic": "cmd/de/lc_italic.svg",
+  "btn-underline": "cmd/es/lc_underline.svg"
+ },
+ "fr": {
+  "btn-bold": "cmd/fr/lc_bold.svg",
+  "btn-underline": "cmd/es/lc_underline.svg"
+ },
+ "hu": {
+  "btn-bold": "cmd/de/lc_bold.svg",
+  "btn-italic": "cmd/hu/lc_italic.svg",
+  "btn-underline": "cmd/hu/lc_underline.svg"
+ },
+ "it": {
+  "btn-bold": "cmd/fr/lc_bold.svg",
+  "btn-italic": "cmd/it/lc_italic.svg",
+  "btn-underline": "cmd/es/lc_underline.svg"
+ },
+ "km": {
+  "btn-bold": "cmd/km/lc_bold.svg",
+  "btn-italic": "cmd/km/lc_italic.svg",
+  "btn-underline": "cmd/km/lc_underline.svg"
+ },
+ "ko": {
+  "btn-bold": "cmd/ko/lc_bold.svg",
+  "btn-italic": "cmd/ko/lc_italic.svg",
+  "btn-underline": "cmd/ko/lc_underline.svg"
+ },
+ "nl": {
+  "btn-bold": "cmd/nl/lc_bold.svg",
+  "btn-italic": "cmd/it/lc_italic.svg",
+  "btn-underline": "cmd/nl/lc_underline.svg"
+ },
+ "pl": {
+  "btn-bold": "cmd/fr/lc_bold.svg",
+  "btn-italic": "cmd/de/lc_italic.svg",
+  "btn-underline": "cmd/pl/lc_underline.svg"
+ },
+ "pt": {
+  "btn-bold": "cmd/es/lc_bold.svg",
+  "btn-underline": "cmd/es/lc_underline.svg"
+ },
+ "pt-br": {
+  "btn-bold": "cmd/es/lc_bold.svg",
+  "btn-underline": "cmd/es/lc_underline.svg"
+ },
+ "ru": {
+  "btn-bold": "cmd/ru/lc_bold.svg",
+  "btn-italic": "cmd/de/lc_italic.svg",
+  "btn-underline": "cmd/ru/lc_underline.svg"
+ },
+ "sl": {
+  "btn-bold": "cmd/sl/lc_bold.svg",
+  "btn-italic": "cmd/sl/lc_italic.svg",
+  "btn-underline": "cmd/pl/lc_underline.svg"
+ },
+ "sv": {
+  "btn-bold": "cmd/de/lc_bold.svg",
+  "btn-italic": "cmd/de/lc_italic.svg"
+ },
+ "tr": {
+  "btn-bold": "cmd/sl/lc_bold.svg",
+  "btn-italic": "cmd/tr/lc_italic.svg",
+  "btn-underline": "cmd/hu/lc_underline.svg"
+ }
+}

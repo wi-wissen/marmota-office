@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:28:36 +0000
+Subject: [PATCH] fix(chrome): no AutoSave switch for local files
+
+The desktop app opens local files with customization.autosave=false, so the
+switch cannot have any effect. The desktop shell removes it from the title bar,
+but only when its hook runs after the title bar is rendered.
+---
+ apps/common/main/lib/elixir-chrome/TitleBar.js | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/apps/common/main/lib/elixir-chrome/TitleBar.js b/apps/common/main/lib/elixir-chrome/TitleBar.js
+index b172fa76..186be64d 100644
+--- a/apps/common/main/lib/elixir-chrome/TitleBar.js
++++ b/apps/common/main/lib/elixir-chrome/TitleBar.js
+@@ -129,6 +129,8 @@ define([
+         renderAutosave: function () {
+             var me = this, mode = this.mode || {};
+             if (!this.autosaveToggle || !mode.isEdit) return;
++            // local files: the host turns autosave off (customization.autosave: false), so the switch has no effect
++            if (mode.customization && mode.customization.elixirLocal && mode.customization.autosave === false) return;
+             var $qat = this.$title.find('.hedset[role=menubar]').first();
+             if (!$qat.length) return;
+             var key = this.settingsPrefix + '-settings-autosave';

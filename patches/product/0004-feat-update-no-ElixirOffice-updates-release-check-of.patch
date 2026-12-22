@@ -1,0 +1,243 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:36:36 +0000
+Subject: [PATCH] feat(update): no ElixirOffice updates, release check off by
+ default
+
+---
+ desktop/release-notice.cjs                    | 13 ++++++-------
+ desktop/update-controller.cjs                 |  2 +-
+ desktop/update-production-qualification.cjs   | 10 ++++------
+ tests/desktop/release-notice-main.test.cjs    |  2 +-
+ tests/desktop/release-notice.test.cjs         | 10 +++++-----
+ tests/desktop/update-controller.test.cjs      |  8 ++++----
+ tests/desktop/update-main.test.cjs            |  2 +-
+ tests/desktop/update-refusal-reasons.test.cjs |  2 +-
+ tests/desktop/update-runtime.test.cjs         |  2 +-
+ tests/desktop/update-ui-entry.cjs             |  2 +-
+ 10 files changed, 25 insertions(+), 28 deletions(-)
+
+diff --git a/desktop/release-notice.cjs b/desktop/release-notice.cjs
+index 01ebb0e..fbd040a 100644
+--- a/desktop/release-notice.cjs
++++ b/desktop/release-notice.cjs
+@@ -2,8 +2,8 @@
+ 'use strict';
+ const DAY=24*60*60*1000,TIMEOUT_MS=8000,MAX_BYTES=4*1024*1024;
+ // #104: the release list grows by about 30 KB per release; a 512 KiB cap with 20 releases made the check fail silently from 0.9.3 on.
+-const API_URL='https://api.github.com/repos/leag1234/elixiroffice/releases?per_page=5';
+-const PAGE='https://github.com/leag1234/elixiroffice/releases/tag/';
++const API_URL='https://api.github.com/repos/wi-wissen/marmota-office/releases?per_page=5';
++const PAGE='https://github.com/wi-wissen/marmota-office/releases/tag/';
+ function parseVersion(value){
+  if(typeof value!=='string'||value.length>128)return null;
+  const m=/^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(value);
+@@ -30,9 +30,8 @@ function validReleaseURL(value){
+  try{
+   const url=new URL(value);
+   if(url.protocol!=='https:'||url.host!=='github.com'||url.username||url.password||url.search||url.hash)return null;
+-  // GitHub treats owner/repo case-insensitively (the repository was renamed to
+-  // leag1234/ElixirOffice); match that, but always emit the canonical PAGE form.
+-  const prefix='/leag1234/elixiroffice/releases/tag/';
++  // GitHub treats owner/repo case-insensitively; always emit the canonical PAGE form.
++  const prefix='/wi-wissen/marmota-office/releases/tag/';
+   if(!url.pathname.toLowerCase().startsWith(prefix))return null;
+   const tag=decodeURIComponent(url.pathname.slice(prefix.length));
+   return parseVersion(tag)?PAGE+encodeURIComponent(tag):null;
+@@ -64,7 +63,7 @@ function fetchReleases({request=require('node:https').request,signal,timeout=TIM
+   try{
+    req=request(API_URL,{method:'GET',agent:false,headers:{
+     Accept:'application/vnd.github+json','Accept-Encoding':'identity',
+-    'User-Agent':'ElixirOffice release check','X-GitHub-Api-Version':'2026-03-10'
++    'User-Agent':'Marmota Office release check','X-GitHub-Api-Version':'2026-03-10'
+    }},res=>{
+     response=res;
+     if(settled){res.destroy();return;}
+@@ -102,7 +101,7 @@ function normalize(input){
+   const tag=decodeURIComponent(new URL(url).pathname.split('/').at(-1));
+   if(parseVersion(tag)?.version===parsed.version)validCandidate={version:parsed.version,url};
+  }
+- return {enabled:value.enabled===undefined||value.enabled===true,lastAttempt:timestamp(value.lastAttempt)?value.lastAttempt:null,
++ return {enabled:value.enabled===true,lastAttempt:timestamp(value.lastAttempt)?value.lastAttempt:null,
+   remindUntil:timestamp(value.remindUntil)?value.remindUntil:0,remindVersion:parseVersion(value.remindVersion)?.version||null,skipped:parseVersion(value.skipped)?.version||null,candidate:validCandidate};
+ }
+ function create({version,state:initial,save,fetch=fetchReleases,now=Date.now,changed=()=>{},open=async()=>{}}){
+diff --git a/desktop/update-controller.cjs b/desktop/update-controller.cjs
+index 36b03c8..4f9395f 100644
+--- a/desktop/update-controller.cjs
++++ b/desktop/update-controller.cjs
+@@ -12,7 +12,7 @@ function validateSettings(value){
+ function candidate(value){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['version','url'].includes(k)))return null;
+  const version=parseVersion(value.version),url=validReleaseURL(value.url);
+- if(!version||version.version!==value.version||!url||url!=='https://github.com/leag1234/elixiroffice/releases/tag/'+encodeURIComponent('v'+value.version))return null;
++ if(!version||version.version!==value.version||!url||url!=='https://github.com/wi-wissen/marmota-office/releases/tag/'+encodeURIComponent('v'+value.version))return null;
+  return Object.freeze({version:value.version,url});
+ }
+ function createController({version,runtime,policy=production,eligible=async()=>false,createSession,initial={},persist=async()=>{},changed=()=>{},report=async()=>{},now=Date.now,timers={setTimeout,clearTimeout}}={}){
+diff --git a/desktop/update-production-qualification.cjs b/desktop/update-production-qualification.cjs
+index 476cbbd..2afa312 100644
+--- a/desktop/update-production-qualification.cjs
++++ b/desktop/update-production-qualification.cjs
+@@ -1,11 +1,9 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 'use strict';
+-const nsisQualified=require('./update-production-nsis-qualification.cjs');
+-if(typeof nsisQualified!=='boolean')throw Error('Update qualification refused');
+-// AppImage is reviewed for production. NSIS remains a separate source-owned
+-// switch until the lead records the reviewed native Windows QA result.
++// The signed in-app updates of ElixirOffice would replace this program with ElixirOffice.
++// Marmota Office is updated by Flatpak; the release check is off until the user turns it on.
+ module.exports=Object.freeze({
+- reviewed:true,
++ reviewed:false,
+  electronVersion:'44.13.3',
+- platforms:Object.freeze({nsis:nsisQualified,AppImage:true})
++ platforms:Object.freeze({nsis:false,AppImage:false})
+ });
+diff --git a/tests/desktop/release-notice-main.test.cjs b/tests/desktop/release-notice-main.test.cjs
+index 7bfbc62..305f57c 100644
+--- a/tests/desktop/release-notice-main.test.cjs
++++ b/tests/desktop/release-notice-main.test.cjs
+@@ -5,7 +5,7 @@ process.env.EO_TEST_ACCEPT_FAKE_DOCUMENTS='1';
+ const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path'),vm=require('node:vm'),{createRequire}=require('node:module');
+ const helper=path.join(__dirname,'close-recovery.test.cjs'),load=createRequire(helper),scope={exports:{}};
+ vm.runInNewContext(fs.readFileSync(helper,'utf8')+'\nmodule.exports={boot};',{require:name=>name==='node:test'?()=>{}:load(name),module:scope,__dirname,process,console,Buffer,Uint8Array,URL,setTimeout,clearTimeout,setImmediate});
+-const {boot}=scope.exports,url='https://github.com/leag1234/elixiroffice/releases/tag/v0.4.0-beta.1';
++const {boot}=scope.exports,url='https://github.com/wi-wissen/marmota-office/releases/tag/v0.4.0-beta.1';
+ const releases=async()=>[{tag_name:'v0.4.0-beta.1',html_url:url,draft:false,prerelease:true}];
+ test('real main starts one anonymous mocked release check and exposes only the trusted candidate',async()=>{
+  const e=await boot({releaseTransport:releases});
+diff --git a/tests/desktop/release-notice.test.cjs b/tests/desktop/release-notice.test.cjs
+index 435f481..d37f417 100644
+--- a/tests/desktop/release-notice.test.cjs
++++ b/tests/desktop/release-notice.test.cjs
+@@ -2,7 +2,7 @@
+ 'use strict';
+ const test=require('node:test'),assert=require('node:assert/strict'),{EventEmitter}=require('node:events');
+ const {compareVersions,selectRelease,validReleaseURL,fetchReleases,create,DAY,API_URL,TIMEOUT_MS,MAX_BYTES}=require('../../desktop/release-notice.cjs');
+-const url=tag=>'https://github.com/leag1234/elixiroffice/releases/tag/'+encodeURIComponent(tag);
++const url=tag=>'https://github.com/wi-wissen/marmota-office/releases/tag/'+encodeURIComponent(tag);
+ const release=(tag,extra={})=>({tag_name:tag,html_url:url(tag),draft:false,prerelease:tag.includes('-'),...extra});
+ for(const [a,b,wanted] of [
+  ['0.3.1','0.3.2',-1],['v0.3.2','0.3.2',0],['1.9.0','1.10.0',-1],
+@@ -20,15 +20,15 @@ test('release selection includes prereleases, compares SemVer, ignores drafts/un
+ });
+ test('release URL allowlist rejects credentials, extra hosts, ports, routes and encoded path escapes',()=>{
+  assert.equal(validReleaseURL(url('v0.4.0')),url('v0.4.0'));
+- for(const bad of ['http://github.com/leag1234/elixiroffice/releases/tag/v0.4.0','https://github.com.evil.invalid/leag1234/elixiroffice/releases/tag/v0.4.0','https://user@github.com/leag1234/elixiroffice/releases/tag/v0.4.0','https://github.com:444/leag1234/elixiroffice/releases/tag/v0.4.0','https://github.com/leag1234/other/releases/tag/v0.4.0','https://github.com/leag1234/elixiroffice/releases/download/v0.4.0/app.exe',url('v0.4.0')+'?url=evil',url('v0.4.0')+'#evil','https://github.com/leag1234/elixiroffice/releases/tag/v0.4.0%2f..%2fevil'])
++ for(const bad of ['http://github.com/wi-wissen/marmota-office/releases/tag/v0.4.0','https://github.com.evil.invalid/leag1234/elixiroffice/releases/tag/v0.4.0','https://user@github.com/wi-wissen/marmota-office/releases/tag/v0.4.0','https://github.com:444/leag1234/elixiroffice/releases/tag/v0.4.0','https://github.com/leag1234/other/releases/tag/v0.4.0','https://github.com/leag1234/elixiroffice/releases/download/v0.4.0/app.exe',url('v0.4.0')+'?url=evil',url('v0.4.0')+'#evil','https://github.com/wi-wissen/marmota-office/releases/tag/v0.4.0%2f..%2fevil'])
+   assert.equal(validReleaseURL(bad),null,bad);
+ });
+ test('capitalised owner/repo from the renamed repository is accepted and canonicalised; other repos stay rejected',()=>{
+- const cap=tag=>'https://github.com/leag1234/ElixirOffice/releases/tag/'+encodeURIComponent(tag);
++ const cap=tag=>'https://github.com/Wi-Wissen/Marmota-Office/releases/tag/'+encodeURIComponent(tag);
+  assert.equal(validReleaseURL(cap('v0.4.0')),url('v0.4.0'));
+  assert.equal(validReleaseURL('https://github.com/LEAG1234/ELIXIROFFICE/releases/tag/v0.4.0'),url('v0.4.0'));
+  assert.deepEqual(selectRelease([{tag_name:'v0.4.0',html_url:cap('v0.4.0'),draft:false}],'0.3.1'),{version:'0.4.0',url:url('v0.4.0')});
+- for(const bad of ['https://github.com/leag1234/ElixirOffice2/releases/tag/v0.4.0','https://github.com/other/ElixirOffice/releases/tag/v0.4.0','http://github.com/leag1234/ElixirOffice/releases/tag/v0.4.0','https://GitHub.com.evil.invalid/leag1234/ElixirOffice/releases/tag/v0.4.0','https://github.com/leag1234/ElixirOffice/releases/download/v0.4.0/a'])
++ for(const bad of ['https://github.com/leag1234/ElixirOffice2/releases/tag/v0.4.0','https://github.com/other/ElixirOffice/releases/tag/v0.4.0','http://github.com/Wi-Wissen/Marmota-Office/releases/tag/v0.4.0','https://GitHub.com.evil.invalid/leag1234/ElixirOffice/releases/tag/v0.4.0','https://github.com/leag1234/ElixirOffice/releases/download/v0.4.0/a'])
+   assert.equal(validReleaseURL(bad),null,bad);
+  assert.equal(selectRelease([{tag_name:'v0.4.0',html_url:'https://github.com/other/ElixirOffice/releases/tag/v0.4.0',draft:false}],'0.3.1'),null);
+ });
+@@ -44,7 +44,7 @@ function mockHTTP({status=200,headers={},body='[]',stall=false}={}){
+ test('anonymous fixed API request contains no document/user settings or asset URL',async()=>{
+  const mock=mockHTTP({body:JSON.stringify([release('v0.4.0')])});
+  assert.equal((await fetchReleases({request:mock.request}))[0].tag_name,'v0.4.0');
+- assert.equal(mock.calls.length,1);assert.equal(mock.calls[0].target,'https://api.github.com/repos/leag1234/elixiroffice/releases?per_page=5');
++ assert.equal(mock.calls.length,1);assert.equal(mock.calls[0].target,'https://api.github.com/repos/wi-wissen/marmota-office/releases?per_page=5');
+  assert.equal(API_URL,mock.calls[0].target);assert.equal(DAY,86400000);assert.equal(MAX_BYTES,4194304);assert.equal(TIMEOUT_MS,8000);
+  const options=mock.calls[0].options;
+  assert.equal(options.method,'GET');assert.equal(options.agent,false);
+diff --git a/tests/desktop/update-controller.test.cjs b/tests/desktop/update-controller.test.cjs
+index 70b0b7b..c221d85 100644
+--- a/tests/desktop/update-controller.test.cjs
++++ b/tests/desktop/update-controller.test.cjs
+@@ -4,7 +4,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
+ const network=require('./fixtures/deny-update-network.cjs')(),{fixture}=require('./fixtures/update-test-kit.cjs');
+ const {createAdapter}=require('../../desktop/update-handoff.cjs'),{createPolicy}=require('../../desktop/update-policy.cjs');
+ const {createController,validateSettings}=require('../../desktop/update-controller.cjs');
+-const tick=()=>new Promise(setImmediate),notice=Object.freeze({version:'0.4.0',url:'https://github.com/leag1234/elixiroffice/releases/tag/v0.4.0'});
++const tick=()=>new Promise(setImmediate),notice=Object.freeze({version:'0.4.0',url:'https://github.com/wi-wissen/marmota-office/releases/tag/v0.4.0'});
+ function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
+ async function phase(c,wanted){for(let n=0;n<30&&c.state().phase!==wanted;n++)await tick();assert.equal(c.state().phase,wanted);}
+ function environment(options={}){
+@@ -31,7 +31,7 @@ function environment(options={}){
+ test.after(()=>assert.equal(network.calls,0));
+ test('a notice selected from a capitalised html_url decorates and a foreign repository is refused',()=>{
+  const {selectRelease}=require('../../desktop/release-notice.cjs'),e=environment();
+- const picked=selectRelease([{tag_name:'v0.4.0',html_url:'https://github.com/leag1234/ElixirOffice/releases/tag/v0.4.0',draft:false}],'0.3.0');
++ const picked=selectRelease([{tag_name:'v0.4.0',html_url:'https://github.com/Wi-Wissen/Marmota-Office/releases/tag/v0.4.0',draft:false}],'0.3.0');
+  assert.deepEqual(picked,notice);assert.deepEqual({...e.c.decorate(picked)},{...notice});
+  assert.equal(e.c.decorate({version:'0.4.0',url:'https://github.com/other/ElixirOffice/releases/tag/v0.4.0'}),null);e.c.dispose();
+ });
+@@ -100,7 +100,7 @@ test('turning automatic OFF cancels its background job while a manual job may co
+ test('candidate change and disposed controller reject stale clicks and never start overlapping jobs',async()=>{
+  const pending=deferred(),e=environment({prepare:()=>pending.promise});await e.c.offer(notice);
+  const old=e.c.request(notice.version);await phase(e.c,'preparing');
+- const next={version:'0.4.1',url:'https://github.com/leag1234/elixiroffice/releases/tag/v0.4.1'};await e.c.offer(next);
++ const next={version:'0.4.1',url:'https://github.com/wi-wissen/marmota-office/releases/tag/v0.4.1'};await e.c.offer(next);
+  assert.equal(e.calls.signal.aborted,true);assert.equal((await e.c.request('0.4.0')).accepted,false);
+  const newer=e.c.request(next.version);await tick();assert.equal(e.calls.factory,1);
+  pending.resolve({testReceipt:true});await old;await newer;assert.equal(e.calls.factory,2);e.c.dispose();
+@@ -145,7 +145,7 @@ test('normal exit Cancel accepts a synchronous restore and never quits',async()=
+ });
+ test('equal or older release cannot create an install-capable session',async()=>{
+  const e=environment();
+- for(const version of ['0.3.2','0.3.1']){await e.c.offer({version,url:'https://github.com/leag1234/elixiroffice/releases/tag/v'+version});assert.equal((await e.c.request(version)).accepted,false);}
++ for(const version of ['0.3.2','0.3.1']){await e.c.offer({version,url:'https://github.com/wi-wissen/marmota-office/releases/tag/v'+version});assert.equal((await e.c.request(version)).accepted,false);}
+  assert.equal(e.calls.factory,0);e.c.dispose();
+ });
+ test('simultaneous user exits share one barrier and one acknowledged launch',async()=>{
+diff --git a/tests/desktop/update-main.test.cjs b/tests/desktop/update-main.test.cjs
+index 6e37341..4cf9e5c 100644
+--- a/tests/desktop/update-main.test.cjs
++++ b/tests/desktop/update-main.test.cjs
+@@ -6,7 +6,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
+ const network=require('./fixtures/deny-update-network.cjs')(),{fixture}=require('./fixtures/update-test-kit.cjs');
+ const core=require('../../desktop/update-controller.cjs'),{createAdapter}=require('../../desktop/update-handoff.cjs');
+ const helper=path.join(__dirname,'close-recovery.test.cjs'),main=path.resolve(__dirname,'../../desktop/main.cjs'),load=createRequire(helper),tick=()=>new Promise(setImmediate);
+-const url='https://github.com/leag1234/elixiroffice/releases/tag/v0.4.0';
++const url='https://github.com/wi-wissen/marmota-office/releases/tag/v0.4.0';
+ async function boot(options={}){
+  const f=fixture(),calls={factory:0,prepare:0,nativeLaunch:0,release:0,dispose:0},power=new EventEmitter(),scope={exports:{}};let context,controller,pendingResolve;
+  const wrappedVM={...vm,runInNewContext(code,ctx,settings){
+diff --git a/tests/desktop/update-refusal-reasons.test.cjs b/tests/desktop/update-refusal-reasons.test.cjs
+index dd8e4ce..4d9b757 100644
+--- a/tests/desktop/update-refusal-reasons.test.cjs
++++ b/tests/desktop/update-refusal-reasons.test.cjs
+@@ -66,7 +66,7 @@ test('Windows paths that only differ in case are the same folder; links and othe
+ });
+ 
+ test('controller reports each failing prepare step once',async()=>{
+- const notice=Object.freeze({version:'0.4.0',url:'https://github.com/leag1234/elixiroffice/releases/tag/v0.4.0'});
++ const notice=Object.freeze({version:'0.4.0',url:'https://github.com/wi-wissen/marmota-office/releases/tag/v0.4.0'});
+  const logged=[];
+  const make=(options={})=>createController({version:'0.3.2',runtime:fixture().runtime,policy:options.policy||fixture().policy,eligible:options.eligible||(async()=>true),report:code=>{logged.push(code);},createSession:options.createSession,initial:{enabled:true,automatic:false}});
+  const failing=make({createSession:async()=>({async prepare(){const error=Error('refused');error.reason='download';throw error;},dispose(){}})});
+diff --git a/tests/desktop/update-runtime.test.cjs b/tests/desktop/update-runtime.test.cjs
+index 4312e17..dad4439 100644
+--- a/tests/desktop/update-runtime.test.cjs
++++ b/tests/desktop/update-runtime.test.cjs
+@@ -5,7 +5,7 @@ const network=require('./fixtures/deny-update-network.cjs')(),{fixture}=require(
+ const {storeTest}=require('./fixtures/updater-platform.cjs');
+ const {createCandidate}=require('../../desktop/update-candidate.cjs'),{createAdapter}=require('../../desktop/update-handoff.cjs'),{createPolicy}=require('../../desktop/update-policy.cjs');
+ const {createRuntimeSession}=require('../../desktop/update-runtime.cjs');
+-const roots=[],notice={version:'0.4.0',url:'https://github.com/leag1234/elixiroffice/releases/tag/v0.4.0'};
++const roots=[],notice={version:'0.4.0',url:'https://github.com/wi-wissen/marmota-office/releases/tag/v0.4.0'};
+ async function environment(options={}){
+  const f=fixture({platform:options.platform||'win32'}),dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'eo-update-runtime-')));roots.push(dir);await fs.chmod(dir,0o700);
+  const calls={get:[],download:0,dispose:0,adapter:0,launch:0,authority:[]};let allowed=true,clock=f.now;
+diff --git a/tests/desktop/update-ui-entry.cjs b/tests/desktop/update-ui-entry.cjs
+index 868cd70..97d3b3a 100644
+--- a/tests/desktop/update-ui-entry.cjs
++++ b/tests/desktop/update-ui-entry.cjs
+@@ -24,7 +24,7 @@ Module._load=function(name,parent,...args){
+  if(name==='electron-updater')return denied();
+  if(parent?.filename===main&&name==='electron')return api;
+  const value=original.call(this,name,parent,...args);
+- if(parent?.filename===main&&name==='./release-notice.cjs')return {...value,create:options=>value.create({...options,fetch:async()=>{record.api++;return [{tag_name:'v0.4.0',html_url:'https://github.com/leag1234/elixiroffice/releases/tag/v0.4.0',draft:false}];}})};
++ if(parent?.filename===main&&name==='./release-notice.cjs')return {...value,create:options=>value.create({...options,fetch:async()=>{record.api++;return [{tag_name:'v0.4.0',html_url:'https://github.com/wi-wissen/marmota-office/releases/tag/v0.4.0',draft:false}];}})};
+  if(parent?.filename===main&&name==='./update-controller.cjs')return {...value,createController:options=>{
+   const service=value.createController({...options,policy:f.policy,runtime:f.runtime,eligible:async()=>true,
+    createSession:async()=>{record.factory++;return {

@@ -1,0 +1,32 @@
+Marmota Office
+Copyright (c) 2026 the Marmota Office contributors
+
+Marmota Office is free software, licensed under the GNU Affero General Public
+License, version 3 only (AGPL-3.0-only). See the LICENSE file.
+
+Lineage
+-------
+
+Marmota Office is a modified version of ElixirOffice
+(https://github.com/leag1234/elixiroffice), which is derived from Euro-Office
+(https://github.com/Euro-Office), which is derived from ONLYOFFICE Docs by
+Ascensio System SIA (https://www.onlyoffice.com/), all under AGPL-3.0. Their
+copyright notices and licence texts are kept. The exact versions are recorded in
+upstream.json; our modifications are the files in patches/, icons/ and scripts/.
+
+The NOTICE file of ElixirOffice covers everything that comes from there,
+including fonts, dictionaries and Fluent UI System Icons (MIT, Microsoft).
+
+Icons
+-----
+
+icons/colibre: Colibre icon theme of LibreOffice by Andreas Kainz and Rizal
+Muttaqin, CC0 1.0. See icons/colibre/COPYING-ICONS.
+icons/own and icons/app: drawn for Marmota Office. Several of the toolbar icons
+follow the composition of ElixirOffice and Fluent UI System Icons (MIT,
+Copyright (c) Microsoft Corporation).
+
+Marmota Office is not affiliated with or endorsed by ElixirOffice, Euro-Office,
+Ascensio System SIA, The Document Foundation or Microsoft. ONLYOFFICE is a
+trademark of Ascensio System SIA. LibreOffice is a trademark of The Document
+Foundation. Microsoft and Windows are trademarks of Microsoft Corporation.

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="v" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#4fb2ff"/><stop offset="1" stop-color="#1b69cf"/></linearGradient>
+    <linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#a9dcff"/><stop offset="1" stop-color="#e3f5ff"/></linearGradient>
+    <clipPath id="blatt"><rect x="14" y="8" width="84" height="112" rx="16"/></clipPath>
+  </defs>
+  <!-- Blatt -->
+  <rect x="14" y="8" width="84" height="112" rx="16" fill="url(#v)"/>
+
+  <g fill="#fff"><rect x="30" y="28" width="52" height="10" rx="5"/><rect x="30" y="48" width="38" height="10" rx="5"/><rect x="30" y="68" width="24" height="10" rx="5"/></g>
+  <!-- Schatten des Stifts, nur auf dem Blatt -->
+  <g clip-path="url(#blatt)"><path d="M93 45a11 11 0 0 1 19 11L84 104l-16 11c-3 2-6 0-6-3l3-19z" transform="translate(-4 4)" fill="#062c66" opacity=".25"/></g>
+  <!-- Stift -->
+  <path d="M95 41a11 11 0 0 1 19 11L86 101l-16 11c-3 2-6 0-6-3l3-19z" fill="url(#p)"/>
+  <path d="M67 90l19 11-16 11c-3 2-6 0-6-3z" fill="#08306e"/>
+</svg>

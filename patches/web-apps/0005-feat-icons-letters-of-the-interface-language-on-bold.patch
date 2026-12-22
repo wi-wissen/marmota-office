@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:39:35 +0000
+Subject: [PATCH] feat(icons): letters of the interface language on bold,
+ italic and underline
+
+---
+ apps/common/main/lib/elixir-chrome/TitleBar.js | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/apps/common/main/lib/elixir-chrome/TitleBar.js b/apps/common/main/lib/elixir-chrome/TitleBar.js
+index 48bb6ee0..39ec6a07 100644
+--- a/apps/common/main/lib/elixir-chrome/TitleBar.js
++++ b/apps/common/main/lib/elixir-chrome/TitleBar.js
+@@ -33,6 +33,17 @@ define([
+     var esc = function (s) { return Common.Utils.String.htmlEncode(s === undefined || s === null ? '' : String(s)); };
+     var isMac = Common.Utils.isMac;
+ 
++    // Bold, italic and underline carry the letters of the interface language where the theme has them:
++    // the sprite holds "btn-bold.de" next to "btn-bold". Every button uses the plain id.
++    (function () {
++        var lang = (Common.Locale.getCurrentLanguage() || '').toLowerCase(), short = lang.split(/[-_]/)[0];
++        ['btn-bold', 'btn-italic', 'btn-underline'].forEach(function (id) {
++            var own = document.getElementById(id + '.' + lang) || document.getElementById(id + '.' + short),
++                plain = document.getElementById(id);
++            if (own && plain) plain.innerHTML = own.innerHTML;
++        });
++    })();
++
+     var STRINGS = {
+         txtAutosave: 'AutoSave',
+         txtAutosaveTip: 'AutoSave: save changes automatically',

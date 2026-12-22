@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:34:03 +0000
+Subject: [PATCH] feat(ai): keep AI out of the File menu until it is configured
+
+---
+ desktop/backstage.js                          | 3 ++-
+ desktop/renderer.js                           | 2 +-
+ tests/desktop/ai-disclosure-native.cjs        | 2 +-
+ tests/desktop/assets.cjs                      | 2 +-
+ tests/desktop/backstage-ai-namespace.test.cjs | 2 +-
+ tests/desktop/options-focus.cjs               | 2 +-
+ tests/desktop/window-chrome.test.cjs          | 2 --
+ 7 files changed, 7 insertions(+), 8 deletions(-)
+
+diff --git a/desktop/backstage.js b/desktop/backstage.js
+index 1008fa5..59a64cd 100644
+--- a/desktop/backstage.js
++++ b/desktop/backstage.js
+@@ -26,7 +26,8 @@ window.EODesktopBackstage=async function(win,main,info,action){
+   for(const id of ['elx-home','elx-open','elx-export','elx-close'])this.items[id]?.show();
+   for(const id of ['elx-share'])this.items[id]?.hide();
+   for(const item of [fm.miRecent,fm.miRename,fm.miProtect,fm.miHistory,fm.miAccess,fm.miSaveCopyAs])item?.hide();
+-  this.items['elx-ai']?.[typeof win.Common.ElixirAI?.Settings?.isConfigured==='function'?'show':'hide']();
++  // AI stays out of the File menu until a model is configured; File > Options has the way in.
++  this.items['elx-ai']?.[win.Common.ElixirAI?.Settings?.isConfigured?.()===true?'show':'hide']();
+   this.items['elx-about']?.show();this.items['elx-about']?.setDisabled(false);
+   if(!info.capture&&!this.items['eo-move']){
+    const el=$('<li id="fm-btn-eo-move" class="fm-btn" role="menuitem" tabindex="0"/>').attr('aria-label',t('tabMove')).insertAfter(fm.$el.find('#fm-btn-elx-close'));
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 9c5d60f..ae3145e 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -679,7 +679,7 @@ async function showOptions(){
+  for(const seconds of [15,30,60,120,300]){const option=document.createElement('option');option.value=seconds;option.textContent=String(seconds)+' s';option.selected=seconds===options.seconds;interval.append(option)}recoveryRow.append(interval);
+  const authorLabel=document.createElement('label'),author=document.createElement('input');author.type='text';author.id='author-name';author.maxLength=200;author.value=await eoDesktop.author();authorLabel.textContent=t('authorName');authorLabel.append(author);authorGroup.append(authorLabel);
+  const aiController=(frame?.DE||frame?.SSE||frame?.PE||frame?.PDFE)?.getController('Common.Controllers.ElixirAI');
+- if(aiController){const aiButton=modalButton(authorGroup,'Elixir — '+t('settings'),()=>{box.close();aiController.openSettings(false)});aiButton.className='btn desktop-ai-settings';}
++ if(aiController){const aiButton=modalButton(authorGroup,(/^(fr|es|it|pt|ro|ca|gl)/.test(info.language)?'IA':/^de/.test(info.language)?'KI':'AI')+' — '+t('settings'),()=>{box.close();aiController.openSettings(false)});aiButton.className='btn desktop-ai-settings';}
+  const note=document.createElement('p');note.className='desktop-privacy';note.textContent=t('privacy');box.append(note);
+  const windowHeading=document.createElement('h3');windowHeading.textContent=t('window');windowGroup.append(windowHeading);
+  const tabsLabel=document.createElement('label'),tabs=document.createElement('input'),homeLabel=document.createElement('label'),home=document.createElement('input'),homeNote=document.createElement('p'),readyLabel=document.createElement('label'),ready=document.createElement('input');
+diff --git a/tests/desktop/ai-disclosure-native.cjs b/tests/desktop/ai-disclosure-native.cjs
+index c7bf076..4f9319e 100644
+--- a/tests/desktop/ai-disclosure-native.cjs
++++ b/tests/desktop/ai-disclosure-native.cjs
+@@ -7,7 +7,7 @@ const {launch,stop,editable,fixture,root}=require('./harness.cjs'),assert=requir
+   await editable(env);const frame=env.page.frames().find(f=>f.url().includes('/documenteditor/main/'));
+   await frame.locator('#file[role=tab]').click();await frame.locator('#fm-btn-settings').click();
+   const settings=await env.page.evaluate(()=>EODesktopStrings.settings);
+-  await env.page.locator('.desktop-options button').filter({hasText:'Elixir — '+settings}).click();
++  await env.page.locator('.desktop-options .desktop-ai-settings').click();
+   const form=frame.locator('#elixir-ai-setup-dialog:visible');await form.waitFor();
+   const text=await form.innerText(),language=(await env.page.evaluate(()=>eoDesktop.locale())).language;
+   assert.equal(typeof language,'string');
+diff --git a/tests/desktop/assets.cjs b/tests/desktop/assets.cjs
+index 4d62505..810117d 100644
+--- a/tests/desktop/assets.cjs
++++ b/tests/desktop/assets.cjs
+@@ -16,7 +16,7 @@ const path=require('node:path'),assert=require('node:assert/strict');
+    assert(frame,'Editor frame is present');
+    await frame.locator('#file[role=tab]').click();await frame.locator('#fm-btn-settings').click();
+    await env.page.locator('.desktop-options').waitFor({state:'visible'});
+-   const ai=env.page.locator('.desktop-options button').filter({hasText:/^Elixir — /});
++   const ai=env.page.locator('.desktop-options .desktop-ai-settings');
+    assert.equal(await ai.count(),format==='docx'?1:0,'AI settings only appear in the supported Word editor');
+    if(format==='docx')assert.equal(await ai.isEnabled(),true);
+    console.log('PASS macros inaccessible/Monaco unused and supported AI options only',format,JSON.stringify(result));
+diff --git a/tests/desktop/backstage-ai-namespace.test.cjs b/tests/desktop/backstage-ai-namespace.test.cjs
+index fc0a6f8..09bc24b 100644
+--- a/tests/desktop/backstage-ai-namespace.test.cjs
++++ b/tests/desktop/backstage-ai-namespace.test.cjs
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 'use strict';
+ const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+-for(const [name,ai,enabled]of [['absent',undefined,false],['empty',{},false],['locale-only',{ConfigForm:{desktopKeyLabel:'localized'}},false],['unconfigured',{Settings:{isConfigured:()=>false}},true],['configured',{Settings:{isConfigured:()=>true}},true]]){
++for(const [name,ai,enabled]of [['absent',undefined,false],['empty',{},false],['locale-only',{ConfigForm:{desktopKeyLabel:'localized'}},false],['unconfigured',{Settings:{isConfigured:()=>false}},false],['configured',{Settings:{isConfigured:()=>true}},true]]){
+  test('native backstage accepts '+name+' AI namespace and preserves Help',async()=>{
+   let shown=0,disabled,aiVisible,hidden=0,handler,command;
+   const element={attr(){return this},find(){return this},off(){return this},on(_name,fn){handler=fn;return this},insertAfter(){return this}};
+diff --git a/tests/desktop/options-focus.cjs b/tests/desktop/options-focus.cjs
+index 93165ec..04e06ec 100644
+--- a/tests/desktop/options-focus.cjs
++++ b/tests/desktop/options-focus.cjs
+@@ -196,7 +196,7 @@ let server,bs,browser,ownedBrowser;
+    row.chainText=await frame.evaluate(()=>Asc.editor.WordControl.m_oLogicDocument.Content.map(e=>e.GetText?e.GetText():'').join(''));
+    row.checks.chainedReturnAndTyping=row.chainText.includes('Z10 chained typing');
+    await open();await settled();
+-   await page.locator('dialog[open] button').filter({hasText:'Elixir — '+info.strings.settings}).click();
++   await page.locator('dialog[open] .desktop-ai-settings').click();
+    await page.locator('dialog').waitFor({state:'detached'});await frame.locator('#elixir-ai-settings').waitFor({state:'visible'});await page.waitForTimeout(150);
+    row.aiOwner=await frame.locator('#elixir-ai-settings').evaluate(e=>({inside:e.contains(document.activeElement),active:document.activeElement.id}));
+    await frame.locator('#elixir-ai-model').fill('Public Z10 unsaved model');await page.waitForTimeout(100);
+diff --git a/tests/desktop/window-chrome.test.cjs b/tests/desktop/window-chrome.test.cjs
+index 3442f8b..73486ff 100644
+--- a/tests/desktop/window-chrome.test.cjs
++++ b/tests/desktop/window-chrome.test.cjs
+@@ -43,5 +43,3 @@ for(const platform of ['linux','win32'])test(platform+' offers the compact frame
+  const result=policy({platform,customTitleBar:true,overlayAvailable:true});
+  assert.equal(result.available,true);assert.equal(result.effectiveFrame,'compact');
+ });
+- assert.equal(result.available,false);assert.equal(result.effectiveFrame,'native');
+-});

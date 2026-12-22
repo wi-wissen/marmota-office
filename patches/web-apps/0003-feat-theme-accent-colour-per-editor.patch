@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:30:22 +0000
+Subject: [PATCH] feat(theme): accent colour per editor
+
+---
+ build/theme.config.mjs | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/build/theme.config.mjs b/build/theme.config.mjs
+index 77b6ce92..4d372302 100644
+--- a/build/theme.config.mjs
++++ b/build/theme.config.mjs
+@@ -103,9 +103,16 @@ export function themeGlobalVars(env, editor) {
+     'theme-mobile-logo-dark': `${base}/header/${meta.mobile_logo_dark || 'logo-android.svg'}`,
+     'theme-about-logo-light': `${base}/about/${meta.about_logo_light || 'logo-new.svg'}`,
+     'theme-about-logo-dark': `${base}/about/${meta.about_logo_dark || 'logo-new-white.svg'}`,
++    // Accent colour of this editor: "accent" in the theme's meta/config.json, one colour or one per editor
++    'theme-editor-accent': editorAccent(editor),
+   };
+ }
+ 
++function editorAccent(editor) {
++  const accent = meta.accent || {};
++  return (typeof accent === 'string' ? accent : accent[editor] || accent.default) || '#0082c9';
++}
++
+ /**
+  * Returns string-replace-loader 'multiple' entries for {{TOKEN}} → value substitution.
+  * Handles tokens inside string literals that DefinePlugin cannot reach (it only rewrites

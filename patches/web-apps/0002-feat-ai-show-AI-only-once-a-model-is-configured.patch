@@ -1,0 +1,166 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:28:36 +0000
+Subject: [PATCH] feat(ai): show AI only once a model is configured
+
+No ribbon tab, search hint, context menu entry, File page or shortcut before the
+user has set up a model in File > Options.
+---
+ apps/common/main/lib/elixir-ai/Controller.js  | 17 ++++++++-----
+ .../common/main/lib/elixir-chrome/TitleBar.js | 24 ++++++-------------
+ .../main/app/elixir-ai/Controller.js          |  3 ++-
+ .../main/app/controller/ExcelContextMenus.js  |  3 ++-
+ 4 files changed, 22 insertions(+), 25 deletions(-)
+
+diff --git a/apps/common/main/lib/elixir-ai/Controller.js b/apps/common/main/lib/elixir-ai/Controller.js
+index b141f3b0..7e2cd549 100644
+--- a/apps/common/main/lib/elixir-ai/Controller.js
++++ b/apps/common/main/lib/elixir-ai/Controller.js
+@@ -49,17 +49,21 @@ define([
+             return (main && main.appOptions) || {};
+         },
+ 
+-        isAvailable: function () {
++        // The editor could offer AI: it has a toolset and an editable document.
++        isSupported: function () {
+             var o = this.appOptions();
+             return !!(o.isEdit && !o.isEditMailMerge && !o.isEditDiagram && !o.isEditOle && ElixirAI.toolsets && ElixirAI.toolsets[this.toolsetId]);
+         },
+ 
+         // AI is usable: the editor has the toolset and a model is configured (by the server or by this user).
+-        // Entry points remain discoverable; unconfigured actions open setup before any request.
+         isActive: function () {
+-            return this.isAvailable() && ElixirAI.Settings.isConfigured();
++            return this.isSupported() && ElixirAI.Settings.isConfigured();
+         },
+ 
++        // Every entry point asks this before it shows itself. Nothing about AI is visible until a model
++        // is configured; the only way in is File > Options.
++        isAvailable: function () { return this.isActive(); },
++
+         // Called when the configuration may have changed (server answer known, settings saved or removed)
+         refreshState: function () {
+             var active = this.isActive();
+@@ -69,7 +73,7 @@ define([
+ 
+         // File > AI page
+         openSetup: function () {
+-            if (!this.isAvailable()) return;
++            if (!this.isSupported()) return;
+             if (!this.isActive()) {
+                 if (!this.setupAssistant) this.setupAssistant = new ElixirAI.SetupAssistant(this.host());
+                 this.setupAssistant.open(document.activeElement);
+@@ -99,7 +103,7 @@ define([
+         shortcutLabel: function () { return Common.Utils.isMac ? '⌃⌥I' : 'Alt+I'; },
+ 
+         onToolbarRender: function (toolbar) {
+-            if (!this.isAvailable()) return;
++            if (!this.isSupported()) return;
+             ElixirAI.setLang(this.appOptions().lang);
+             ElixirAI.injectStyles();
+             var t = ElixirAI.t, me = this;
+@@ -126,10 +130,11 @@ define([
+         },
+ 
+         onAppReady: function () {
+-            if (!this.isAvailable()) return;
++            if (!this.isSupported()) return;
+             this.api = this.getApplication().getController('Viewport').getApi();
+             var me = this, keymap = {};
+             keymap[Common.Utils.isMac ? 'ctrl+alt+i' : 'alt+i'] = function (e) {
++                if (!me.isAvailable()) return true;
+                 if (Common.Utils.ModalWindow && Common.Utils.ModalWindow.isVisible()) return true;
+                 me.openBar();
+                 e && e.preventDefault && e.preventDefault();
+diff --git a/apps/common/main/lib/elixir-chrome/TitleBar.js b/apps/common/main/lib/elixir-chrome/TitleBar.js
+index 186be64d..48bb6ee0 100644
+--- a/apps/common/main/lib/elixir-chrome/TitleBar.js
++++ b/apps/common/main/lib/elixir-chrome/TitleBar.js
+@@ -348,18 +348,16 @@ define([
+             this.$pop = this.$search.find('.elx-search-pop');
+ 
+             this.$input.on('focus', function () { me.openSearch(); });
+-            // Elixir AI: "Search or ask Elixir" once the AI layer is available in this editor
+-            // Capability keeps Ask visible; the controller routes unconfigured actions to setup.
+-            var plain = this.$input.attr('placeholder');
++            // Elixir AI: "Search or ask Elixir" while AI is configured, plain search otherwise
++            var plain = this.$input.attr('placeholder'), plainLabel = this.$input.attr('aria-label');
+             var aiReady = function (ctrl) {
+-                if (!ctrl || !ctrl.isAvailable || !ctrl.isAvailable() || !Common.ElixirAI || !Common.ElixirAI.tf) return;
+-                me.aiCapable = ctrl;
+-                me.ai = ctrl;
+-                var aph = me.ai ? Common.ElixirAI.tf('searchPlaceholder', [me.shortcut()]) : plain;
+-                me.$input.attr('placeholder', aph).attr('aria-label', aph);
++                ctrl = ctrl || me.ctrl('Common.Controllers.ElixirAI');
++                me.ai = ctrl && ctrl.isAvailable && ctrl.isAvailable() && Common.ElixirAI && Common.ElixirAI.tf ? ctrl : null;
++                var aph = me.ai ? Common.ElixirAI.tf('searchPlaceholder', [me.shortcut()]) : null;
++                me.$input.attr('placeholder', aph || plain).attr('aria-label', aph || plainLabel);
+             };
+             Common.NotificationCenter.on('elixir:ready', aiReady);
+-            Common.NotificationCenter.on('elixir:ai-state', function (active, ctrl) { aiReady(ctrl || me.aiCapable); });
++            Common.NotificationCenter.on('elixir:ai-state', function (active, ctrl) { aiReady(ctrl); });
+             try { var aic = this.ctrl('Common.Controllers.ElixirAI'); aic && aic.api && aiReady(aic); } catch (e) {}
+             this.$input.on('input', function () { me.renderResults(); });
+             this.$input.on('keydown', function (e) { me.onSearchKey(e); });
+@@ -452,11 +450,6 @@ define([
+                     html += '<div class="elx-sg">' + esc(AI.t('searchAskGroup')) + '</div>' +
+                         '<div class="elx-sr elx-sr-ask" role="option" id="elx-sr-' + (this.results.length - 1) + '"><span class="elx-sr-ic">' + AI.Icons.svg('sparkle', 20) + '</span>' +
+                         '<span class="elx-sr-label">' + esc(AI.tf('searchAsk', [q])) + '</span><span class="elx-sr-where">' + esc(AI.t('searchAskHint')) + '</span></div>';
+-                } else if (this.aiCapable && Common.ElixirAI && !window.eoDesktopAI) {
+-                    // AI is off: one discreet link, no AI call
+-                    this.results.push({ type: 'setup' });
+-                    html += '<div class="elx-sr elx-sr-setup" role="option" id="elx-sr-' + (this.results.length - 1) + '" style="opacity:.75"><span class="elx-sr-ic">' + Common.ElixirAI.Icons.svg('sparkle', 20) + '</span>' +
+-                        '<span class="elx-sr-label">' + esc(Common.ElixirAI.t('configure')) + '</span></div>';
+                 }
+             }
+             this.$pop.html(html).toggle(!!html);
+@@ -516,9 +509,6 @@ define([
+             } else if (r.type === 'ask') {
+                 var ai = this.ai;
+                 _.defer(function () { ai.ask(r.q); });
+-            } else if (r.type === 'setup') {
+-                var cap = this.aiCapable;
+-                _.defer(function () { cap.openSetup(); });
+             } else {
+                 this.controller.findInDocument(r.q, r.type === 'replace');
+             }
+diff --git a/apps/presentationeditor/main/app/elixir-ai/Controller.js b/apps/presentationeditor/main/app/elixir-ai/Controller.js
+index 15da6b0d..b1b6dbd0 100644
+--- a/apps/presentationeditor/main/app/elixir-ai/Controller.js
++++ b/apps/presentationeditor/main/app/elixir-ai/Controller.js
+@@ -15,12 +15,13 @@ define(['common/main/lib/elixir-ai/Controller','presentationeditor/main/app/elix
+             this.addListeners({'DocumentHolder':{'createdelayedelements':function(view,type){if(type==='edit')me.installAskMenus(view);}}});
+         },
+         installAskMenus:function(view){
+-            if(!this.isAvailable())return;
++            if(!this.isSupported())return;
+             var me=this;view._elixirAIItems=view._elixirAIItems||{};
+             ['slideMenu','textMenu','pictureMenu','tableMenu'].forEach(function(name){
+                 var menu=view[name];if(!menu||view._elixirAIItems[name])return;
+                 var item=new Common.UI.MenuItem({caption:AI.t('menuAsk'),iconCls:'elixir-ai-icon elixir-ai-icon-sparkle'});
+                 menu.addItem(item);item.on('click',function(){me.openBar();});view._elixirAIItems[name]=item;
++                menu.on('show:before',function(){item.setVisible(me.isAvailable());});
+             });
+         }
+     });
+diff --git a/apps/spreadsheeteditor/main/app/controller/ExcelContextMenus.js b/apps/spreadsheeteditor/main/app/controller/ExcelContextMenus.js
+index ed32191a..2ee0a8c4 100644
+--- a/apps/spreadsheeteditor/main/app/controller/ExcelContextMenus.js
++++ b/apps/spreadsheeteditor/main/app/controller/ExcelContextMenus.js
+@@ -74,7 +74,7 @@ define([
+             var me = this, menu = view.ssMenu;
+             this.view = view;
+             var ai=this.getApplication().getController('Common.Controllers.ElixirAI');
+-            if(ai && ai.isAvailable() && !view.pmiElixirAI) {
++            if(ai && ai.isSupported() && !view.pmiElixirAI) {
+                 view.pmiElixirAI=new Common.UI.MenuItem({caption:Common.ElixirAI.t('menuAsk'),iconCls:'elixir-ai-icon elixir-ai-icon-sparkle'});
+                 menu.addItem(view.pmiElixirAI);
+                 view.pmiElixirAI.on('click',function(){ai.openBar();});
+@@ -90,6 +90,7 @@ define([
+                 // 'show.bs.dropdown' bubbles up from a submenu item that opens: arranging then moves the item
+                 // under the pointer, which opens it again (endless loop; clicks on submenu items are lost)
+                 if (me.fromSubmenu(e)) return;
++                view.pmiElixirAI && view.pmiElixirAI.setVisible(ai.isAvailable());
+                 try { me.arrange(menu, groups, placed, CELL_KEYS); } catch (err) { console.warn('ExcelContextMenus', err); }
+             });
+         },

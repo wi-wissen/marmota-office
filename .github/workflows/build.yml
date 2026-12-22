@@ -1,0 +1,49 @@
+name: Testversion bauen
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'site/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: scripts/build.sh prepare
+      - run: tar -C work -cf app.tar app
+      - uses: actions/upload-artifact@v4
+        with: { name: app-folder, path: app.tar, retention-days: 1, compression-level: 1 }
+  package:
+    needs: prepare
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: windows }
+          - { os: ubuntu-latest, target: linux }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: app-folder }
+      - run: mkdir -p work && tar -C work -xf app.tar && rm app.tar
+      - run: scripts/build.sh package ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Marmota-Office-${{ matrix.target }}
+          path: |
+            work/app/dist/*.exe
+            work/app/dist/*.zip
+            work/app/dist/*.tar.gz
+          retention-days: 30
+          compression-level: 0

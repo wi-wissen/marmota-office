@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:43:26 +0000
+Subject: [PATCH] fix(window): message bar no longer pushes the editor out of
+ the window
+
+The release bar rule gave #workspace a fixed height although top and bottom are both set, so
+the height of the message bar was added on top: the page scrolled and the status bar was cut off.
+---
+ desktop/style.css | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/desktop/style.css b/desktop/style.css
+index ce8b66e..aa68163 100644
+--- a/desktop/style.css
++++ b/desktop/style.css
+@@ -58,7 +58,7 @@ button.tile{border:0;background:transparent;padding:0}
+ /* Release metadata is an optional message bar, separate from the Office ribbon.
+    Reserve its measured height so no document controls or status bar are covered. */
+ body{padding-block-end:var(--desktop-release-height,0px);box-sizing:border-box}
+-#workspace{inset-block-end:var(--desktop-release-height,0px);height:calc(100% - var(--desktop-release-height,0px))}
++#workspace{inset-block-end:var(--desktop-release-height,0px)}
+ #home{min-height:calc(100dvh - var(--desktop-release-height,0px))}
+ #home>.layout{min-height:calc(100dvh - 52px - var(--desktop-release-height,0px))}
+ #home .rail{height:calc(100dvh - 52px - var(--desktop-release-height,0px))}

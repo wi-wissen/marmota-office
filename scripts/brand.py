@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Name and logos of Marmota Office. Copyright notices and attributions stay as they are.
+
+brand.py theme <theme folder>                   before the interface is built
+brand.py app <app folder> <built web-apps> <repository>   assembles the packaged app
+"""
+import hashlib, json, pathlib, re, shutil, subprocess, sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+NAME, SLUG = 'Marmota Office', 'marmota-office'
+APP_ID = 'io.github.wi_wissen.MarmotaOffice'
+KEEP = re.compile(r'copyright|contributors|SPDX|leag1234|based on|modified version|\(c\)', re.I)
+
+
+def rename(text):
+    """The product name wherever a user can read it."""
+    return '\n'.join(l if KEEP.search(l) else l.replace('ElixirOffice-Desktopanwendung', 'Desktop-App von ' + NAME)
+                     .replace('ElixirOffice', NAME) for l in text.split('\n'))
+
+
+def edit(path, change):
+    text = path.read_text('utf8'); new = change(text)
+    if new != text: path.write_text(new, 'utf8', newline='')
+    return new != text
+
+
+def theme(folder):
+    config = folder / 'meta/config.json'
+    c = json.loads(config.read_text('utf8'))
+    c.update(company_name=NAME, publisher_name=NAME, app_title=NAME,
+             attribution='Marmota Office is based on ElixirOffice, itself based on Euro-Office, '
+                         'itself based on ONLYOFFICE by Ascensio System SIA')
+    config.write_text(json.dumps(c, indent=2) + '\n', 'utf8')
+    about = folder / 'meta/about.json'
+    a = json.loads(about.read_text('utf8'))
+    a['sourceUrl'] = 'https://github.com/wi-wissen/marmota-office'
+    a['blocks'][0]['text'] += '\nCopyright (C) 2026 Marmota Office contributors'
+    a['blocks'][1]['text'] = ('Marmota Office is a modified version of ElixirOffice (https://github.com/leag1234/elixiroffice). '
+                              'It is not affiliated with, endorsed by, or sponsored by the ElixirOffice project. ' + a['blocks'][1]['text'])
+    about.write_text(json.dumps(a, indent=2, ensure_ascii=False) + '\n', 'utf8')
+    logo = wordmark()
+    for name in ('about/logo.svg', 'embed/logo.svg', 'header/logo_light.svg', 'header/header-logo_s.svg'):
+        (folder / 'assets/img' / name).write_text(logo('#2b2b2b'), 'utf8')
+    for name in ('header/logo_dark.svg', 'header/dark-logo_s.svg'):
+        (folder / 'assets/img' / name).write_text(logo('#f4f4f4'), 'utf8')
+
+
+def wordmark():
+    icon = (ROOT / 'icons/app/suite.svg').read_text('utf8')
+    inner = icon[icon.index('>', icon.index('<svg')) + 1:icon.rindex('</svg>')]
+    return lambda ink: ('<svg xmlns="http://www.w3.org/2000/svg" width="100%%" height="100%%" viewBox="0 0 640 128"><g>%s</g>'
+                        '<text x="152" y="83" font-family="Inter,system-ui,sans-serif" font-size="56" font-weight="600" fill="%s">%s</text></svg>\n'
+                        % (inner, ink, NAME))
+
+
+def scrollbars(file):
+    """Document scrollbars like the rest of the desktop: slim, rounded, without arrow buttons.
+    Three defaults of ScrollSettings in the released engine; the engine itself is not rebuilt for them."""
+    text = file.read_text('utf8')
+    start = text.find('function ScrollSettings(){')
+    if start < 0: return
+    end = text.index('}', text.index('isHorizontalScroll=', start))
+    block = text[start:end]
+    for old, new in (('showArrows=!0', 'showArrows=!1'), ('slimScroll=!1', 'slimScroll=!0'), ('cornerRadius=0', 'cornerRadius=3')):
+        assert block.count(old) == 1, (file, old)
+        block = block.replace(old, new)
+    file.write_text(text[:start] + block + text[end:], 'utf8', newline='')
+
+
+DESKTOP = ('main.cjs', 'menu.cjs', 'decisions.cjs', 'external.cjs', 'display-language-strings.cjs', 'errors.js', 'office-alert.js',
+           'tabs.js', 'tabs-host.cjs', 'index.html', 'tabs.html', 'tab-strings.json', 'build-identity.cjs', 'update-strings.cjs',
+           'capture.cjs', 'open-diagnostics.cjs', 'save-diagnostics.cjs', 'file-locks.cjs')
+
+
+def app(folder, built, repo):
+    for name in DESKTOP: edit(folder / name, rename)
+    edit(folder / 'main.cjs', lambda s: s.replace('org.elixiroffice.desktop', APP_ID))
+    left = [(p.name, l.strip()[:120]) for p in folder.glob('*.*js') for l in p.read_text('utf8').split('\n')
+            if 'ElixirOffice' in l and p.name in DESKTOP and not KEEP.search(l)]
+    assert not left, left
+
+    version = json.loads((repo / 'version.json').read_text())
+    upstream = json.loads((repo / 'upstream.json').read_text())
+    pkg = json.loads((folder / 'package.json').read_text('utf8'))
+    pkg.update(name=SLUG, version=version['version'], description='Texte, Tabellen und Präsentationen', author='Marmota Office contributors',
+               homepage='https://github.com/wi-wissen/marmota-office', desktopName=APP_ID + '.desktop')
+    b = pkg['build']
+    b.update(appId=APP_ID, productName=NAME, artifactName='Marmota-Office-${version}-${os}-${arch}.${ext}',
+             buildNumber=str(version['build']), buildVersion='%s.%d' % (version['version'], version['build']))
+    b['linux'].update(executableName=SLUG, maintainer='Marmota Office contributors')
+    b['mac'].update(bundleShortVersion=version['version'], bundleVersion=str(version['build']))
+    b.pop('appImage', None)
+    for a in b['fileAssociations']: a['name'] = a['name'].replace('ElixirOffice', NAME)
+    b['nsis'].update(oneClick=True, perMachine=False, artifactName='Marmota-Office-${version}-Setup.${ext}')
+    b['nsis'].pop('allowToChangeInstallationDirectory', None)
+    (folder / 'package.json').write_text(json.dumps(pkg, indent=2, ensure_ascii=False) + '\n', 'utf8')
+    lock = folder / 'package-lock.json'
+    if lock.exists():
+        l = json.loads(lock.read_text('utf8')); l['name'] = l['packages']['']['name'] = SLUG
+        l['version'] = l['packages']['']['version'] = version['version']
+        lock.write_text(json.dumps(l, indent=2) + '\n', 'utf8')
+    head = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    identity = subprocess.run(['node', str(folder / 'build-identity.cjs'), 'create', json.dumps(
+        [version['version'], 'final', version['build'], head, upstream['web-apps']['commit']])], capture_output=True, text=True, check=True).stdout
+    (folder / 'build-info.json').write_text(json.dumps(json.loads(identity), indent=2) + '\n')
+    shutil.copy(repo / 'icons/app/suite-512.png', folder / 'icon.png')
+
+    assets = folder / 'assets'
+    manifest_path = assets / 'desktop-manifest.json'
+    manifest = json.loads(manifest_path.read_text('utf8'))
+    packed = manifest['packed']['files']
+    skip = re.compile(r'(^|/)(visioeditor|monaco)/|_ie\.js$|/resources/help/|/desktop-manifest')
+    changed = added = 0
+    for source in sorted(built.rglob('*')):
+        if not source.is_file(): continue
+        name = 'web-apps/' + source.relative_to(built).as_posix()
+        if name in packed or skip.search(name): continue
+        target = assets / name
+        if target.exists() and target.read_bytes() == source.read_bytes(): continue
+        changed += target.exists(); added += not target.exists()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    for file in [*(assets / 'web-apps').rglob('locale/*.json'), *(assets / 'desktop-home').rglob('*.json'), *(assets / 'desktop-home').rglob('*.js')]:
+        edit(file, rename)
+    for file in assets.glob('sdkjs/*/sdk-all*.js'): scrollbars(file)
+    files = {}
+    for file in sorted(assets.rglob('*')):
+        if file.is_file() and file != manifest_path:
+            data = file.read_bytes()
+            files[file.relative_to(assets).as_posix()] = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+    manifest['files'] = files
+    manifest_path.write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n', 'utf8')
+    print('interface files changed: %d, added: %d, total assets: %d' % (changed, added, len(files)))
+
+
+if sys.argv[1] == 'theme': theme(pathlib.Path(sys.argv[2]))
+else: app(*(pathlib.Path(a).resolve() for a in sys.argv[2:5]))
