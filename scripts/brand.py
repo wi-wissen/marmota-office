@@ -161,6 +161,8 @@ def app(folder, built, repo):
     assert not left, left
 
     version = json.loads((repo / 'version.json').read_text())
+    if '-rc.' in version['version'] and version['version'].split('-rc.')[1] != str(version['build']):
+        sys.exit(f"version.json: the number after -rc. must be the build number ({version['build']})")
     upstream = json.loads((repo / 'upstream.json').read_text())
     pkg = json.loads((folder / 'package.json').read_text('utf8'))
     pkg.update(name=SLUG, version=version['version'], description='Texte, Tabellen und Präsentationen', author='Marmota Office contributors',
