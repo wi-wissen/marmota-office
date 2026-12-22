@@ -3,8 +3,8 @@
   "locale": "fr_FR",
   "name": "Français",
   "title": "Marmota Office, une suite bureautique libre et familière",
-  "lead": "Une suite bureautique libre et familière : documents, feuilles de calcul et présentations.",
-  "description": "Une suite bureautique libre et familière : documents, feuilles de calcul et présentations. Pour Linux et Windows 11, en cours de développement.",
+  "lead": "Une suite bureautique libre et familière : documents, classeurs et présentations.",
+  "description": "Une suite bureautique libre et familière : documents, classeurs et présentations. Pour Linux et Windows 11, en cours de développement.",
   "ogAlt": "La marmotte de Marmota Office à côté d’une fenêtre avec un document sur les marmottes",
   "languages": "Langue",
   "pending": {
@@ -24,7 +24,7 @@
       "shots": [{ "image": "documents", "alt": "Une fiche sur les marmottes dans Marmota Office. Au-dessus de la page, des onglets et des outils pour la police, le paragraphe et les styles." }]
     },
     "spreadsheets": {
-      "name": "Feuilles de calcul",
+      "name": "Classeurs",
       "text": "Tenir des listes, calculer et tracer des graphiques.",
       "shots": [{ "image": "spreadsheets", "alt": "Un tableau avec le poids de sept marmottes en octobre et en avril, et un graphique à barres à côté." }]
     },
@@ -41,7 +41,7 @@
       "title": "Ce qui vous est familier",
       "text": [
         "Les outils se trouvent en haut, dans des onglets. Enregistrer, annuler et rechercher sont dans la barre de titre.",
-        "Les documents sont en bleu, les feuilles de calcul en vert et les présentations en orange. Vous voyez tout de suite où vous êtes.",
+        "Les documents sont en bleu, les classeurs en vert et les présentations en orange. Vous voyez tout de suite où vous êtes.",
         "Les fichiers .docx, .xlsx et .pptx s’ouvrent directement.",
         "L’IA reste invisible tant que vous n’avez pas configuré vous-même un service dans les options.",
         "Pendant un diaporama, vous voyez la diapositive suivante, vos notes et le temps. Avec un deuxième écran, le public ne voit que la diapositive."
