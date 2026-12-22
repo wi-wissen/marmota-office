@@ -16,6 +16,8 @@ upstream.json; our modifications are the files in patches/, icons/ and scripts/.
 
 The NOTICE file of ElixirOffice covers everything that comes from there,
 including fonts, dictionaries and Fluent UI System Icons (MIT, Microsoft).
+scripts/words.py adds the words of words/de.txt to its German dictionaries
+(igerman98 by Björn Jacke, GPL-2.0 or GPL-3.0).
 
 Icons
 -----

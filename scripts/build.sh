@@ -73,6 +73,7 @@ prepare() {
   rm -rf "$WORK/app/node_modules" "$WORK/app/dist"
   cp -R "$official/assets" "$WORK/app/assets"
   python3 "$ROOT/scripts/fonts.py" "$WORK/app/assets" "$WORK/intos"
+  python3 "$ROOT/scripts/words.py" "$WORK/app/assets" "$ROOT/words"
   python3 "$ROOT/scripts/brand.py" app "$WORK/app" "$WORK/out/web-apps" "$ROOT"
   echo "Ready: $WORK/app"
 }

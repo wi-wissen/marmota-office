@@ -1,0 +1,69 @@
+# Words that the German dictionaries (igerman98, 2016) do not know yet.
+# <word> <word of the dictionary that is inflected and combined in the same way>, or a word alone that never changes
+Tablet Laptop
+Whiteboard Laptop
+Homeoffice Laptop
+Chatbot Laptop
+Hashtag Laptop
+Livestream Laptop
+Lockdown Laptop
+Emoji Laptop
+Messenger Beamer
+Smoothie Laptop
+Burger Beamer
+Cloud Homepage
+Plugin Laptop
+Startup Laptop
+Deepfake Laptop
+Lapbook Laptop
+Padlet Laptop
+Captcha Laptop
+Bitcoin Laptop
+Blockchain Homepage
+Peergroup Homepage
+Lockscreen Laptop
+Influencer Manager
+Erklärvideo Demo
+Präsenzunterricht Unterricht
+Coronavirus Virus
+Booster Beamer
+Escape-Room Laptop
+QR-Code Laptop
+E-Scooter Beamer
+E-Bike Laptop
+Start-up Laptop
+gendern twittern
+liken mailen
+posten mailen
+skypen mailen
+swipen mailen
+scrollen mailen
+streamen mailen
+Cloudspeicher Speicher
+Boosterimpfung
+Boosterimpfungen
+Coronaviren
+gegendert
+gelikt
+gepostet
+gescrollt
+gestreamt
+geskypt
+geswipt
+queer linear
+nonbinär linear
+divers steil
+Moodle
+Moodles
+Kahoot
+WhatsApp
+Instagram
+TikTok
+ChatGPT
+Upcycling
+Upcyclings
+Logout
+Logouts
+Covid
+Fakenews
+Fake
