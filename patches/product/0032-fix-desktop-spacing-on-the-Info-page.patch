@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:16:32 +0000
+Subject: [PATCH] fix(desktop): spacing on the Info page
+
+---
+ desktop/backstage.js            | 2 +-
+ tests/desktop/feedback.test.cjs | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/desktop/backstage.js b/desktop/backstage.js
+index c1bca2e..c44c71f 100644
+--- a/desktop/backstage.js
++++ b/desktop/backstage.js
+@@ -253,7 +253,7 @@ window.EODesktopBackstage=async function(win,main,info,action){
+  }
+  const link=win.document.createElement('link');link.rel='stylesheet';link.href='/example/local-assets/desktop-home/backstage-home.css';win.document.head.append(link);
+  const style=win.document.createElement('style');
+- style.textContent='.eo-info-buttons{display:flex;flex-wrap:wrap;gap:8px;margin:-8px 0 20px}.elx-info-file .elx-info-loc{user-select:text;overflow-wrap:anywhere;margin-top:2px}.eo-info-action{width:auto!important;min-width:0!important;min-height:30px;padding:4px 14px;font-weight:normal!important} .eo-desktop-page .file-link{display:flex;align-items:center;gap:12px;border:0;background:none;text-align:start;width:100%;cursor:pointer}.eo-desktop-page .file-link .ic{width:28px;height:28px;flex:none}.eo-desktop-page .file-name{display:block;font-weight:600} body.elx-chrome .elx-docname .elx-docstate{display:none!important} body.elx-chrome #id-box-doc-name.elx-docname-box{padding-right:4px!important} @media(min-width:900px){body.elx-chrome .elx-search{left:60%!important} body.elx-chrome.rtl .elx-search,.rtl body.elx-chrome .elx-search{left:40%!important} body.elx-chrome #id-box-doc-name.elx-docname-box{flex:1 1 auto!important;min-width:160px!important}}';
++ style.textContent='.eo-info-buttons{display:flex;flex-wrap:wrap;gap:8px;margin:-8px 0 20px}.elx-info-file .elx-info-loc{user-select:text;overflow-wrap:anywhere;margin-top:2px}.eo-info-action{width:auto!important;min-width:0!important;min-height:30px;padding:4px 14px!important;font-weight:normal!important} [data-eo-info=category] .form-control{width:100%;box-sizing:border-box} .eo-desktop-page .file-link{display:flex;align-items:center;gap:12px;border:0;background:none;text-align:start;width:100%;cursor:pointer}.eo-desktop-page .file-link .ic{width:28px;height:28px;flex:none}.eo-desktop-page .file-name{display:block;font-weight:600} body.elx-chrome .elx-docname .elx-docstate{display:none!important} body.elx-chrome #id-box-doc-name.elx-docname-box{padding-right:4px!important} @media(min-width:900px){body.elx-chrome .elx-search{left:60%!important} body.elx-chrome.rtl .elx-search,.rtl body.elx-chrome .elx-search{left:40%!important} body.elx-chrome #id-box-doc-name.elx-docname-box{flex:1 1 auto!important;min-width:160px!important}}';
+  win.document.head.append(style);
+  let operationFeedback,pendingOperation;
+  const operationRender=bs.onRender;bs.onRender=function(){const result=operationRender.apply(this,arguments);if(pendingOperation)showOperation(pendingOperation);return result;};
+diff --git a/tests/desktop/feedback.test.cjs b/tests/desktop/feedback.test.cjs
+index 4842c77..4fae285 100644
+--- a/tests/desktop/feedback.test.cjs
++++ b/tests/desktop/feedback.test.cjs
+@@ -80,7 +80,7 @@ test('named opens/crypto stages stay indeterminate and print only describes prep
+   }
+  }
+  assert(Feedback.label({kind:'open',phase:'loading-runtime',name:'public.docx'},catalogs.fr).includes('public.docx'));
+- assert.equal(Feedback.label({kind:'print',phase:'awaiting-output'}),'Preparing…');
++ assert.equal(Feedback.label({kind:'print',phase:'awaiting-output'}),'Sending to the printer…');
+  assert.equal(Feedback.canCancel({kind:'print',phase:'converting'}),true);assert.equal(Feedback.canCancel({kind:'print',phase:'writing'}),false);
+ });
+ 

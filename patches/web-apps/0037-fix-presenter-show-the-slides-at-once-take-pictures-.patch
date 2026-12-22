@@ -1,0 +1,182 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:07:46 +0000
+Subject: [PATCH] fix(presenter): show the slides at once, take pictures and
+ fonts from the editor window, say what went wrong
+
+---
+ .../common/main/lib/elixir-localfonts/Core.js |  2 +
+ apps/presentationeditor/main/app.reporter.js  | 53 +++++++++++++++----
+ .../main/app/presenter-view.js                | 45 +++++++++-------
+ 3 files changed, 73 insertions(+), 27 deletions(-)
+
+diff --git a/apps/common/main/lib/elixir-localfonts/Core.js b/apps/common/main/lib/elixir-localfonts/Core.js
+index ff1783c7..ed209b89 100644
+--- a/apps/common/main/lib/elixir-localfonts/Core.js
++++ b/apps/common/main/lib/elixir-localfonts/Core.js
+@@ -303,6 +303,8 @@ define([], function () {
+                 if (window.console) console.warn('[localfonts] cannot read ' + fd.postscriptName, e);
+                 me.Status = 1;
+             });
++            // a file that never arrives (virus scanner, network folder) must not hold up the document
++            setTimeout(function () { if (me.Status === 2) me.Status = 1; }, 10000);
+             return false;
+         };
+         return L;
+diff --git a/apps/presentationeditor/main/app.reporter.js b/apps/presentationeditor/main/app.reporter.js
+index 29bb4c43..4e3572fe 100644
+--- a/apps/presentationeditor/main/app.reporter.js
++++ b/apps/presentationeditor/main/app.reporter.js
+@@ -154,16 +154,48 @@ require([
+         console.log('progress: ' + proc);
+     };
+ 
+-    // The fonts of this computer, as in the editor window. Without them the presenter sees another font than the audience.
++    // The fonts of this computer, chosen as in the editor window. Without them the presenter sees another font than the
++    // audience. A computer that answers slowly must not hold up the show: after four seconds it goes on without them.
+     var computerFonts = function() {
+-        var host = window.opener.parent, fonts = window.opener.Common && window.opener.Common.ElixirLocalFonts;
+-        if (!host.installFonts || !fonts || fonts.status !== 'on') return Promise.resolve();
++        var host = window.opener.parent, fonts = window.opener.Common && window.opener.Common.ElixirLocalFonts, late = false;
++        if (!host.EOInstallFonts || !fonts || fonts.status !== 'on') return Promise.resolve();
+         return Promise.race([
+-            host.installFonts(window, true, function() { return !window.closed; }).catch(function(error) { console.warn(error); }),
+-            new Promise(function(resolve) { setTimeout(resolve, 4000); })
++            host.EOInstallFonts(window, true, function() { return !late && !window.closed; }).catch(function(error) { console.warn(error); }),
++            new Promise(function(resolve) { setTimeout(function() { late = true; resolve(); }, 4000); })
+         ]);
+     };
+ 
++    // The pictures of a local file are only known to the editor window: the engine would ask for addresses that do not
++    // exist. They also load while the slides are already shown, as in the editor window, large files have hundreds.
++    var takePictures = function() {
++        var documentUrls = AscCommon.g_oDocumentUrls, add = documentUrls.addImageUrl, known = window.opener.AscCommon.g_oDocumentUrls;
++        documentUrls.addImageUrl = function(name, url) {
++            return add.call(this, name, known.getImageUrl(name) || url);
++        };
++        api.ImageLoader.bIsAsyncLoadDocumentImages = true;
++    };
++
++    // Say what went wrong instead of an endless loading picture. The show itself runs in the other window.
++    var failed = function(error) {
++        console.error(error);
++        var mask = document.getElementById('loading-mask');
++        if (!mask) return;
++        var german = lang === 'de', french = lang === 'fr', box = document.createElement('div');
++        box.className = 'loadfail';
++        box.setAttribute('role', 'alert');
++        box.style.cssText = 'padding:48px;font:18px/1.5 "Inter","Segoe UI",system-ui,sans-serif;color:#e3e3e3;background:#1f1f1f;min-height:100%;box-sizing:border-box';
++        box.textContent = german ? 'Die Referentenansicht konnte nicht geladen werden. Die Präsentation läuft weiter, Esc beendet sie.' :
++            french ? 'Le mode Présentateur n’a pas pu être chargé. Le diaporama continue, Échap l’arrête.' :
++            'Presenter View could not be loaded. The slide show goes on, Esc ends it.';
++        var detail = document.createElement('div');
++        detail.style.cssText = 'margin-top:16px;font-size:13px;opacity:.7;user-select:text';
++        detail.textContent = String(error && error.message || error).slice(0, 300);
++        box.appendChild(detail);
++        mask.replaceChildren(box);
++    };
++    window.addEventListener('error', function(event) { event.error && failed(event.error); });
++    setTimeout(function() { failed(new Error('Timeout')); }, 45000);
++
+     var onEditorPermissions = function(params) {
+         if (api.DocInfo && api.DocInfo.get_Url() === '_offline_') {
+             var session = window.opener && window.opener.parent && window.opener.parent.EOLocalSession;
+@@ -171,13 +203,16 @@ require([
+                 throw new Error('The current document is unavailable for Presenter View.');
+             }
+ 
+-            Promise.all([session.controller.snapshot(), computerFonts()]).then(function(results) {
++            // the font engine loads on its own and may be later than a quick snapshot
++            var fontEngine = new Promise(function(resolve) {
++                (function check() { window.AscFonts && AscFonts.g_fontApplication ? resolve() : setTimeout(check, 10); })();
++            });
++            Promise.all([session.controller.snapshot(), fontEngine.then(computerFonts)]).then(function(results) {
++                takePictures();
+                 // the fonts embedded in the file
+                 if (window.opener.EOEmbeddedFontsHand) window.opener.EOEmbeddedFontsHand(window);
+                 api.asc_openDocumentFromBytes(results[0].bytes);
+-            }).catch(function(error) {
+-                console.error(error);
+-            });
++            }).catch(failed);
+             return;
+         }
+ 
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+index d59111ff..e1a77124 100644
+--- a/apps/presentationeditor/main/app/presenter-view.js
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -162,19 +162,23 @@
+         var key = index + '/' + width;
+         return images[key] || (images[key] = api.asc_getSlideImage(index, width));
+     };
+-    // the pictures of a local file are only known to the editor window: take their addresses over from there
+-    var loadPictures = function () {
+-        var urls;
+-        try { urls = window.opener.AscCommon.g_oDocumentUrls.urls; } catch (e) { return; }
+-        var list = Object.keys(urls || {}).map(function (name) { return urls[name]; });
+-        if (!list.length) return;
+-        window.AscCommon.g_oDocumentUrls.addUrls(urls);
+-        api.ImageLoader.LoadImagesWithCallback(list, function () {
+-            images = {};
+-            showNext();
+-            if (ui.grid) { toggleGrid(); toggleGrid(); }
+-            control.DemonstrationManager.Resize();
+-        });
++    // The pictures arrive while the slides are already shown (app.reporter.js). The engine draws the current slide again
++    // by itself, the previews are ours.
++    var watchPictures = function () {
++        var loaded = api.asyncImageEndLoadedBackground, timer = null;
++        api.asyncImageEndLoadedBackground = function () {
++            loaded.apply(api, arguments);
++            if (timer) return;
++            timer = setTimeout(function () {
++                timer = null;
++                images = {};
++                showNext();
++                if (ui.grid) ui.grid.redraw();
++            }, 250);
++        };
++        images = {};
++        showNext();
++        control.DemonstrationManager.Resize(true);
+     };
+     // Ink is sent between the two windows with the id of its slide, but each window numbers its slides itself:
+     // without a translation nothing drawn here reaches the audience, and the other way round.
+@@ -227,7 +231,7 @@
+     };
+     var toggleGrid = function () {
+         if (ui.grid) { ui.grid.remove(); ui.grid = null; return; }
+-        var grid = ui.grid = element('div', 'pv-grid', root), pending = [];
++        var grid = ui.grid = element('div', 'pv-grid', root), all = [], pending = [], running = false;
+         button('back', grid, toggleGrid, true).className = 'pv-close';
+         for (var i = 0; i < count; i++) (function (index) {
+             var item = element('button', isShown(index) ? '' : 'pv-hidden', grid), img = element('img', '', item), label = element('span', '', item);
+@@ -235,10 +239,15 @@
+             label.textContent = index + 1;
+             if (index === current) item.setAttribute('aria-current', 'true');
+             item.addEventListener('click', function () { toggleGrid(); api.DemonstrationGoToSlide(index); });
+-            pending.push(function () { img.src = slideImage(index, 480); });
++            all.push(function () { img.src = slideImage(index, 480); });
+         })(i);
+-        var draw = function () { if (ui.grid === grid && pending.length) { pending.shift()(); setTimeout(draw, 0); } };
+-        draw();
++        var draw = function () {
++            if (ui.grid !== grid || !pending.length) { running = false; return; }
++            pending.shift()();
++            setTimeout(draw, 0);
++        };
++        grid.redraw = function () { pending = all.slice(); if (!running) { running = true; draw(); } };
++        grid.redraw();
+         var active = grid.querySelector('[aria-current]');
+         active && (active.focus(), active.scrollIntoView({ block: 'center' }));
+     };
+@@ -456,7 +465,7 @@
+         update(Math.max(0, control.DemonstrationManager.SlideNum || 0));
+         tick();
+         setInterval(tick, 250);
+-        loadPictures();
++        watchPictures();
+         hideNotices(true);
+         window.addEventListener('beforeunload', function () { hideNotices(false); });
+         try {

@@ -353,7 +353,6 @@
  "presentationeditor/small/btn-elx-sb-sorter": "cmd/sc_diamode.svg",
  "presentationeditor/small/btn-elx-shape-effects": "cmd/sc_fillshadow.svg",
  "presentationeditor/small/btn-elx-shape-fill": "cmd/sc_backgroundcolor.svg",
- "presentationeditor/small/btn-elx-shape-outline": "cmd/sc_xlinecolor.svg",
  "presentationeditor/small/btn-elx-text-direction": "cmd/sc_textdirectiontoptobottom.svg",
  "presentationeditor/small/btn-elx-valign-bottom": "cmd/sc_alignbottom.svg",
  "presentationeditor/small/btn-elx-valign-middle": "cmd/sc_alignverticalcenter.svg",

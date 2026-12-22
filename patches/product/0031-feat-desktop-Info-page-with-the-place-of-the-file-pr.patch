@@ -1,0 +1,769 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:13:37 +0000
+Subject: [PATCH] feat(desktop): Info page with the place of the file, print
+ progress and smaller pictures, kinds of fonts for stand-ins
+
+---
+ desktop/backstage.js                   | 70 ++++++++++++++++++++++++--
+ desktop/embedded-fonts.js              | 20 +++++++-
+ desktop/feedback.js                    |  4 +-
+ desktop/main.cjs                       | 17 ++++++-
+ desktop/pdf.js                         | 44 +++++++++++++++-
+ desktop/preload.cjs                    |  3 ++
+ desktop/recent-files.cjs               |  4 +-
+ desktop/renderer.js                    |  6 +--
+ tests/desktop/backstage-native.cjs     |  4 +-
+ tests/desktop/backstage-order.test.cjs | 13 ++---
+ tests/desktop/recent-portal.test.cjs   |  7 ++-
+ tools/desktop/i18n-extra.json          | 45 +++++++++++++++++
+ 12 files changed, 210 insertions(+), 27 deletions(-)
+
+diff --git a/desktop/backstage.js b/desktop/backstage.js
+index 233c27e..c1bca2e 100644
+--- a/desktop/backstage.js
++++ b/desktop/backstage.js
+@@ -101,13 +101,73 @@ window.EODesktopBackstage=async function(win,main,info,action){
+   const show=panel.show;if(!panel.eoDesktopShow){panel.eoDesktopShow=true;panel.show=function(){show.apply(this,arguments);this.refresh()};}
+  };
+  bs.enhanceSaveAs=function(){const panel=ensurePanel('saveas');if(!panel)return;panel.$el.empty().append($('<button class="btn btn-primary" type="button"/>').text(t('saveAs')).on('click',()=>action('save-as')),$('<button data-action="rename" type="button"/>').text(bs.txtRename).on('click',()=>{fm.hide();action('rename')}))};
++ const INFO={
++  en:{copy:'Copy path',copied:'Path copied',show:'Open file location',size:'Size',slides:'Slides',hiddenSlides:'Hidden slides',pages:'Pages',sheets:'Sheets',hiddenSheets:'Hidden sheets',printed:'Last printed',category:'Categories',unsaved:'Not saved yet'},
++  de:{copy:'Pfad kopieren',copied:'Pfad kopiert',show:'Dateispeicherort öffnen',size:'Größe',slides:'Folien',hiddenSlides:'Ausgeblendete Folien',pages:'Seiten',sheets:'Tabellenblätter',hiddenSheets:'Ausgeblendete Blätter',printed:'Zuletzt gedruckt',category:'Kategorien',unsaved:'Noch nicht gespeichert'},
++  fr:{copy:'Copier le chemin',copied:'Chemin copié',show:'Ouvrir l’emplacement du fichier',size:'Taille',slides:'Diapositives',hiddenSlides:'Diapositives masquées',pages:'Pages',sheets:'Feuilles',hiddenSheets:'Feuilles masquées',printed:'Dernière impression',category:'Catégories',unsaved:'Pas encore enregistré'}
++ };
++ const infoText=INFO[String(info.language||'en').slice(0,2)]||INFO.en;
++ let infoRound=0;
++ async function showLocation(panel,buttons,add){
++  const round=++infoRound,place=panel.$el.find('.elx-info-loc');
++  const where=await parent.eoDesktop.documentLocation?.().catch(()=>null);
++  if(round!==infoRound)return;
++  place.text(where?where.folder||'':infoText.unsaved).attr('title',where?.path||null);
++  row(panel,'size',infoText.size,where?.bytes!=null?fileSize(where.bytes):'');
++  if(!where)return;
++  add(infoText.show,()=>parent.eoDesktop.documentShowFolder());
++  if(where.path){const copy=add(infoText.copy,async()=>{if(!await parent.eoDesktop.documentCopyPath())return;copy.text(infoText.copied);setTimeout(()=>copy.text(infoText.copy),2000)});}
++ }
++ function fileSize(bytes){
++  const units=['B','KB','MB','GB'];let n=0,value=bytes;while(value>=1024&&n<3){value/=1024;n++;}
++  return new Intl.NumberFormat(info.language||undefined,{maximumFractionDigits:n&&value<10?1:0}).format(value)+' '+units[n];
++ }
++ // A line in the first block of the properties; without a value it is not there.
++ function row(panel,key,label,value){
++  const body=panel.$el.find('#id-info-modify-date').closest('tbody');if(!body.length)return;
++  let line=body.find('[data-eo-info='+key+']');
++  if(!line.length){
++   line=$('<tr><td class="left"><label/></td><td class="right"><label/></td></tr>').attr('data-eo-info',key);
++   const printed=key==='printed';printed?line.insertAfter(panel.$el.find('#id-info-date').closest('tr')):line.insertBefore(panel.$el.find('#id-info-modify-date').closest('tr'));
++  }
++  line.find('label').eq(0).text(label);line.find('label').eq(1).text(value);line.toggle(value!=='');
++ }
++ function showDetails(panel){
++  const api=win.Asc?.editor,number=value=>new Intl.NumberFormat(info.language||undefined).format(value);
++  row(panel,'size',infoText.size,'');
++  try{
++   if(win.PE){
++    const slides=api.WordControl.m_oLogicDocument.Slides,hidden=slides.filter(slide=>!slide.isVisible()).length;
++    row(panel,'count',infoText.slides,number(slides.length));row(panel,'hidden',infoText.hiddenSlides,number(hidden));
++   }else if(win.SSE){
++    row(panel,'count',infoText.sheets,number(api.asc_getWorksheetsCount()));
++    row(panel,'hidden',infoText.hiddenSheets,number(api.asc_getHiddenWorksheets().length));
++   }else if(win.DE)row(panel,'count',infoText.pages,number(api.getCountPages()));
++  }catch{}
++  const props=api?.asc_getCoreProps?.(),printed=props?.asc_getLastPrinted?.();
++  row(panel,'printed',infoText.printed,printed?panel.dateToString?.(printed)||'':'');
++  const place=panel.$el.find('#id-info-tags').closest('tr');if(!props||!place.length)return;
++  let line=panel.$el.find('[data-eo-info=category]');
++  if(!line.length){
++   line=$('<tr data-eo-info="category"><td class="left"><label/></td><td class="right"><div><input type="text" spellcheck="false" class="form-control" maxlength="255"/></div></td></tr>').insertAfter(place);
++   line.find('label').text(infoText.category);
++   line.find('input').attr('aria-label',infoText.category).attr('placeholder',panel.$el.find('#id-info-tags input').attr('placeholder')||'').on('change',event=>{
++    const core=win.Asc.editor.asc_getCoreProps();if(!core)return;core.asc_putCategory(event.target.value);win.Asc.editor.asc_setCoreProps(core);
++   }).on('keydown',event=>{if(event.key==='Enter')event.target.blur();});
++  }
++  line.find('input').val(props.asc_getCategory()||'').prop('disabled',panel.$el.find('#id-info-tags input').prop('disabled')===true);
++ }
+  // Extend, rather than replace, the shared SDK property/protection surface.
+  const refreshInfoTiles=bs.refreshInfoTiles;
+  bs.refreshInfoTiles=function(panel){
+-  const result=refreshInfoTiles.apply(this,arguments),target=panel.$el.find('.elx-info-actions');
+-  const buttons=[['rename',bs.txtRename],['save-as',t('saveAs')]];
+-  if(!info.capture)buttons.push(['move-menu',t('tabMoveOtherWindow')]);
+-  target.append(...buttons.map(([command,label])=>$('<button type="button" class="btn normal dlg-btn eo-info-action"/>').text(label).attr('title',command==='move-menu'?t('tabMoveHint'):label).on('click',()=>{fm.hide();return action(command)})));
++  const result=refreshInfoTiles.apply(this,arguments);
++  // Like Microsoft Office: where the file is, and what to do with it, stand right under its name.
++  panel.$el.find('.eo-info-buttons').remove();
++  const buttons=$('<div class="eo-info-buttons"/>').insertAfter(panel.$el.find('.elx-info-file'));
++  const add=(label,run)=>$('<button type="button" class="btn normal dlg-btn eo-info-action"/>').text(label).on('click',run).appendTo(buttons);
++  add(bs.txtRename,()=>{fm.hide();return action('rename')});
++  add(t('saveAs'),()=>{fm.hide();return action('save-as')});
++  showLocation(panel,buttons,add);showDetails(panel);
+   return result;
+  };
+  bs.enhancePrint=function(){};
+@@ -193,7 +253,7 @@ window.EODesktopBackstage=async function(win,main,info,action){
+  }
+  const link=win.document.createElement('link');link.rel='stylesheet';link.href='/example/local-assets/desktop-home/backstage-home.css';win.document.head.append(link);
+  const style=win.document.createElement('style');
+- style.textContent='.eo-info-action{width:auto!important;min-width:120px;min-height:36px;padding:6px 16px;justify-self:start;white-space:normal;text-align:start} .eo-desktop-page .file-link{display:flex;align-items:center;gap:12px;border:0;background:none;text-align:start;width:100%;cursor:pointer}.eo-desktop-page .file-link .ic{width:28px;height:28px;flex:none}.eo-desktop-page .file-name{display:block;font-weight:600} body.elx-chrome .elx-docname .elx-docstate{display:none!important} body.elx-chrome #id-box-doc-name.elx-docname-box{padding-right:4px!important} @media(min-width:900px){body.elx-chrome .elx-search{left:60%!important} body.elx-chrome.rtl .elx-search,.rtl body.elx-chrome .elx-search{left:40%!important} body.elx-chrome #id-box-doc-name.elx-docname-box{flex:1 1 auto!important;min-width:160px!important}}';
++ style.textContent='.eo-info-buttons{display:flex;flex-wrap:wrap;gap:8px;margin:-8px 0 20px}.elx-info-file .elx-info-loc{user-select:text;overflow-wrap:anywhere;margin-top:2px}.eo-info-action{width:auto!important;min-width:0!important;min-height:30px;padding:4px 14px;font-weight:normal!important} .eo-desktop-page .file-link{display:flex;align-items:center;gap:12px;border:0;background:none;text-align:start;width:100%;cursor:pointer}.eo-desktop-page .file-link .ic{width:28px;height:28px;flex:none}.eo-desktop-page .file-name{display:block;font-weight:600} body.elx-chrome .elx-docname .elx-docstate{display:none!important} body.elx-chrome #id-box-doc-name.elx-docname-box{padding-right:4px!important} @media(min-width:900px){body.elx-chrome .elx-search{left:60%!important} body.elx-chrome.rtl .elx-search,.rtl body.elx-chrome .elx-search{left:40%!important} body.elx-chrome #id-box-doc-name.elx-docname-box{flex:1 1 auto!important;min-width:160px!important}}';
+  win.document.head.append(style);
+  let operationFeedback,pendingOperation;
+  const operationRender=bs.onRender;bs.onRender=function(){const result=operationRender.apply(this,arguments);if(pendingOperation)showOperation(pendingOperation);return result;};
+diff --git a/desktop/embedded-fonts.js b/desktop/embedded-fonts.js
+index f38a20b..2ceaf6f 100644
+--- a/desktop/embedded-fonts.js
++++ b/desktop/embedded-fonts.js
+@@ -101,8 +101,23 @@ const EOEmbeddedFonts=(()=>{
+   return build([...list,...parts]);
+  }
+  function sfnt(data){const tag=data.length>12?view(data).getUint32(0):0;return tag===0x00010000||tag===0x4f54544f||tag===0x74727565||tag===0x74746366;}
++ // What kind of font each name of a presentation is (pitchFamily in the file), for the choice of a stand-in when it is not
++ // installed: name -> roman, swiss, modern, script.
++ async function kinds(bytes){
++  const list=entries(bytes)||[],found={};
++  for(const item of list){
++   if(!/^ppt\/(?:presentation|(?:theme|slideMasters|slideLayouts|slides)\/[^/]+)\.xml$/.test(item.name)||item.length>8*1024*1024)continue;
++   const xml=await content(item).then(data=>data?text(data):'',()=>'');
++   for(const [tag] of xml.matchAll(/<a:(?:latin|ea|cs|buFont|font)\b[^>]*\bpitchFamily=[^>]*>/g)){
++    const name=plain(attribute(tag,'typeface')||''),value=parseInt(attribute(tag,'pitchFamily'),10);
++    const kind={1:'roman',2:'swiss',3:'modern',4:'script'}[(value&0xff)>>4]||((value&3)===1?'modern':'');
++    if(name&&kind&&!/^[+]/.test(name))found[name]=kind;
++   }
++  }
++  return found;
++ }
+  // Hands the fonts to the editor before it opens the document, and keeps them for Presenter View.
+- function show(win,fonts,decode){
++ function show(win,fonts,decode,families={}){
+   const faces=[],urls=[];
+   for(const font of fonts)for(const face of font.faces){
+    let data=face.data;
+@@ -112,11 +127,12 @@ const EOEmbeddedFonts=(()=>{
+    urls.push(url);faces.push({name:font.name,slot:face.slot,path,url});
+   }
+   const hand=target=>{
++   target.AscFonts.g_fontApplication.SetDocumentFontFamilies?.(families);
+    for(const face of faces)target.AscCommon.g_oDocumentUrls.addImageUrl(face.path,face.url);
+    target.AscFonts.g_fontApplication.SetDocumentEmbeddedFonts(faces.map(({name,slot,path})=>({name,slot,path})));
+   };
+   win.EOEmbeddedFontsHand=hand;hand(win);
+  }
+- return {read,write,show};
++ return {read,write,show,kinds};
+ })();
+ if(typeof module==='object')module.exports=EOEmbeddedFonts;
+diff --git a/desktop/feedback.js b/desktop/feedback.js
+index 2892652..049b631 100644
+--- a/desktop/feedback.js
++++ b/desktop/feedback.js
+@@ -4,13 +4,13 @@
+  else window.EOOperationFeedback=factory();
+ })(function(){
+  'use strict';
+- const fallback={opOpening:'Opening {name}…',opOpened:'Opened: {name}',opDecrypting:'Decrypting {name}…',opEncrypting:'Encrypting {name}…',opPreparing:'Preparing…',opRuntime:'Loading conversion engine…',opInitializing:'Initializing…',opConverting:'Converting…',opAwaiting:'Waiting for your choice…',opWriting:'Saving…',opReady:'File ready: {name}',opExported:'Exported: {name}',opCancelled:'Cancelled',opFailed:'Could not finish: {reason}',opWarning:'Saved, but disk durability could not be confirmed. Keep the backup and save again before closing.',opDownload:'Download started: {name}',opPrint:'Sent to the print system',opUnconfirmed:'Operation finished; file completion is unconfirmed.',opPages:'Preparing pages: {completed} of {total}',opShow:'Show in folder',opOpen:'Open file',opCopyDiagnostics:'Copy diagnostics',opDismiss:'Dismiss'};
++ const fallback={opOpening:'Opening {name}…',opOpened:'Opened: {name}',opDecrypting:'Decrypting {name}…',opEncrypting:'Encrypting {name}…',opPreparing:'Preparing…',opPrinting:'Sending to the printer…',opRuntime:'Loading conversion engine…',opInitializing:'Initializing…',opConverting:'Converting…',opAwaiting:'Waiting for your choice…',opWriting:'Saving…',opReady:'File ready: {name}',opExported:'Exported: {name}',opCancelled:'Cancelled',opFailed:'Could not finish: {reason}',opWarning:'Saved, but disk durability could not be confirmed. Keep the backup and save again before closing.',opDownload:'Download started: {name}',opPrint:'Sent to the print system',opUnconfirmed:'Operation finished; file completion is unconfirmed.',opPages:'Preparing pages: {completed} of {total}',opShow:'Show in folder',opOpen:'Open file',opCopyDiagnostics:'Copy diagnostics',opDismiss:'Dismiss'};
+  const terminal=new Set(['ready','warning','complete','error','cancelled']);
+  function isolate(value){return '\u2068'+String(value??'').replace(/[\u202a-\u202e\u2066-\u2069]/g,'')+'\u2069';}
+  function label(event,strings={}){
+   const keys={preparing:'opPreparing','loading-runtime':'opRuntime',initializing:'opInitializing',converting:'opConverting','awaiting-user':'opAwaiting','awaiting-output':'opWriting',writing:'opWriting',ready:'opReady',warning:'opWarning',cancelled:'opCancelled',error:'opFailed'};
+   let key=keys[event.phase];
+-  if(event.kind==='print'&&event.phase==='awaiting-output')key='opPreparing';
++  if(event.kind==='print'&&event.phase==='awaiting-output')key='opPrinting';
+   if(event.kind==='open'&&!terminal.has(event.phase))key='opOpening';
+   if(event.phase==='converting'&&['decrypting','encrypting'].includes(event.purpose))key=event.purpose==='decrypting'?'opDecrypting':'opEncrypting';
+   if(event.phase==='ready'&&['export','pdf-export'].includes(event.kind))key='opExported';
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index d363601..83f75a3 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -1143,6 +1143,20 @@ async function start() {
+     if(captureOptions)throw Error('Capture mode unavailable');
+     const target=await savedTarget(id);shell.showItemInFolder(target);return true;
+   });
++  // File > Info: where the open file is. The page itself names no file, it always gets the one of its own window.
++  handle('document-location',async()=>{
++    const target=documentState().current?.target;if(!target||captureOptions)return null;
++    const shown=await require('./recent-files.cjs').location(target),stat=await fs.stat(target).catch(()=>null);
++    return {path:shown,folder:shown?path.dirname(shown):null,bytes:stat?.size??null,modified:stat?.mtime.toISOString()??null};
++  });
++  handle('document-copy-path',async()=>{
++    const target=documentState().current?.target,shown=target&&!captureOptions&&await require('./recent-files.cjs').location(target);if(!shown)return false;
++    clipboard.writeText(shown);return true;
++  });
++  handle('document-show-folder',()=>{
++    const target=documentState().current?.target;if(!target||captureOptions)return false;
++    shell.showItemInFolder(target);return true;
++  });
+   handle('recents',()=>settings.recents.map(({id,name})=>({id,name})));
+   handle('recent-remove',async id=>{
+     if(typeof id!=='string'||!id)return settings.recents.map(({id,name})=>({id,name}));
+@@ -1481,7 +1495,8 @@ async function start() {
+   });
+   handle('pdf',(token,input,print,plainCopy,operationId,ticket,settings)=>operation(()=>files.scoped({scope:token,id:operationId},async writeOptions=>{
+     active(token);if(documentState().current.protected&&plainCopy!==true)throw Error('Confirm an unprotected PDF copy');const bytes=output(input,true);
+-    if(print){operationStage(token,operationId,'awaiting-user');return printer.print(bytes,{parent:documentWindow(),signal:writeOptions.signal,title:t('print')+' PDF',settings});}
++    // no system dialog with a printer chosen in the print panel: the progress stays visible
++    if(print){if(!require('./printing.cjs').choices(settings).silent)operationStage(token,operationId,'awaiting-user');return printer.print(bytes,{parent:documentWindow(),signal:writeOptions.signal,title:t('print')+' PDF',settings});}
+     const policy=require('./pdf-policy.cjs');
+     if(!ticket)operationStage(token,operationId,'awaiting-user');
+     const selected=ticket?await takeDestination(ticket,'pdf','pdf'):null;
+diff --git a/desktop/pdf.js b/desktop/pdf.js
+index aadb012..66b17ba 100644
+--- a/desktop/pdf.js
++++ b/desktop/pdf.js
+@@ -1,5 +1,42 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ // Export actual native document drawing commands through the integrated W1 writer.
++(()=>{
++'use strict';
++// A4 at 220 dpi, as Microsoft Office does for printing. A photo of a phone has several times that: it makes the job
++// slow for the converter, the system and the printer, and nobody sees it on paper.
++const PRINT_SIDE=2600,PRINT_BYTES=256*1024,AT_ONCE=4;
++async function shrink(bytes){
++  const jpeg=bytes[0]===0xFF&&bytes[1]===0xD8,png=bytes[0]===0x89&&bytes[1]===0x50;
++  if(bytes.length<PRINT_BYTES||!jpeg&&!png)return bytes;
++  let picture;
++  try{
++    // without the turning of the camera: the PDF writer does not turn either
++    picture=await createImageBitmap(new Blob([bytes],{type:jpeg?'image/jpeg':'image/png'}),{imageOrientation:'none'});
++    const scale=Math.min(1,PRINT_SIDE/Math.max(picture.width,picture.height));
++    if(jpeg&&scale===1)return bytes;
++    const canvas=new OffscreenCanvas(Math.max(1,Math.round(picture.width*scale)),Math.max(1,Math.round(picture.height*scale)));
++    const context=canvas.getContext('2d',{willReadFrequently:true});context.imageSmoothingQuality='high';
++    context.drawImage(picture,0,0,canvas.width,canvas.height);
++    let opaque=jpeg;
++    if(!opaque){const data=context.getImageData(0,0,canvas.width,canvas.height).data;opaque=true;for(let i=3;i<data.length;i+=4)if(data[i]!==255){opaque=false;break;}}
++    const small=new Uint8Array(await (await canvas.convertToBlob(opaque?{type:'image/jpeg',quality:.92}:{type:'image/png'})).arrayBuffer());
++    return small.length<bytes.length?small:bytes;
++  }catch{return bytes;}finally{picture?.close();}
++}
++// Prepares the pictures of a print job before the writer asks for them. This is where a job with many pictures spends its
++// time, so the progress follows it, counted in pages.
++async function printPictures(writer,raw,prepared,check,progress){
++  const sources=[...writer.scanner.images.values()].map(image=>image.source),pages=writer.scanner.pages;let done=0;
++  const work=async()=>{
++    for(let source;(source=sources.shift())!==undefined;){
++      check();const image=await raw(source).catch(()=>null);
++      if(image?.bytes?.length)prepared.set(source,{...image,bytes:await shrink(image.bytes)});
++      done++;if(pages)progress({stage:'converting',completed:Math.round(pages*done/count),total:pages});
++    }
++  };
++  const count=sources.length;
++  await Promise.all(Array.from({length:AT_ONCE},work));
++}
+ window.EODesktopPdf = async function(api, format, options={}) {
+   const check=()=>{if(options.signal?.aborted)throw Object.assign(Error('PDF export cancelled'),{name:'AbortError',code:'aborted'});};
+   const progress=value=>{try{const result=options.onProgress?.(value);if(result?.catch)result.catch(()=>{});}catch{}};
+@@ -9,7 +46,8 @@ window.EODesktopPdf = async function(api, format, options={}) {
+   const response = await fetch('/example/local-assets/sdkjs/common/clientpdf/runtime/current.json');
+   if (!response.ok) throw Error('Bundled PDF runtime missing');
+   const runtime = await response.json();
+-  const writer = new EOWasmPdf.Writer({getRawImage:AscCommon.ClientPdf.getRawImage,
++  const prepared=new Map(),raw=AscCommon.ClientPdf.getRawImage;
++  const writer = new EOWasmPdf.Writer({getRawImage:source=>prepared.get(source)||raw(source),
+     signal:options.signal,onProgress:options.onProgress,
+     wasmRuntime:new URL('/example/local-assets/sdkjs/common/clientpdf/runtime/' + runtime.artifact_version + '/', location.origin).href});
+   if (['xlsx','ods'].includes(format)) {
+@@ -36,10 +74,12 @@ window.EODesktopPdf = async function(api, format, options={}) {
+       const selected=[];for(let i=0;i<total;i++)if(!ranges||ranges[i])selected.push(i);
+       if(!selected.length)throw Object.assign(Error('No pages selected to print'),{code:'empty'});
+       progress({stage:'converting',completed:0,total:selected.length});
+-      for(let n=0;n<selected.length;n++){await yieldWork();api.asc_nativePrint(renderer,selected[n],{});progress({stage:'converting',completed:n+1,total:selected.length});}
++      for(let n=0;n<selected.length;n++){await yieldWork();api.asc_nativePrint(renderer,selected[n],{});if(!options.print)progress({stage:'converting',completed:n+1,total:selected.length});}
+     }
+     finally { api.ShowParaMarks = marks; }
+     await writer.feed(renderer.Memory.GetDataUint8(0, renderer.Memory.GetCurPosition()));
+   }
++  if(options.print)await printPictures(writer,raw,prepared,check,progress);
+   check();const bytes = await writer.finish();check(); return {bytes, stats:{...writer.stats, backend:'wasm'}};
+ };
++})();
+diff --git a/desktop/preload.cjs b/desktop/preload.cjs
+index bff90b0..dd2aab1 100644
+--- a/desktop/preload.cjs
++++ b/desktop/preload.cjs
+@@ -75,6 +75,9 @@ contextBridge.exposeInMainWorld('eoDesktop', Object.freeze({
+   saveSource: (token, bytes, operationId) => ipcRenderer.invoke('eo:save-source', token, bytes, operationId),
+   reopenSaved: token => ipcRenderer.invoke('eo:reopen-saved', token),
+   savedOpen: id => ipcRenderer.invoke('eo:saved-open', id),
++  documentLocation: () => ipcRenderer.invoke('eo:document-location'),
++  documentCopyPath: () => ipcRenderer.invoke('eo:document-copy-path'),
++  documentShowFolder: () => ipcRenderer.invoke('eo:document-show-folder'),
+   savedShow: id => ipcRenderer.invoke('eo:saved-show', id),
+   exportFormats: token => ipcRenderer.invoke('eo:export-formats', token),
+   export: (token, bytes, format, protection, operationId, ticket) => ipcRenderer.invoke('eo:export', token, bytes, format, protection, operationId, ticket),
+diff --git a/desktop/recent-files.cjs b/desktop/recent-files.cjs
+index 78a4ad3..fc40236 100644
+--- a/desktop/recent-files.cjs
++++ b/desktop/recent-files.cjs
+@@ -16,6 +16,8 @@ async function folder(target,lookup=hostPath){
+  if(!portal.test(target))return path.dirname(target);
+  const real=await lookup(target);return real?path.dirname(real):'';
+ }
++// The path people know the file by: the real one of a file of the portal, null when the portal does not tell.
++async function location(target,lookup=hostPath){return portal.test(target)?await lookup(target):target;}
+ async function metadata(items,report){
+  const result=[];
+  for(const item of normalize(items)){
+@@ -26,4 +28,4 @@ async function metadata(items,report){
+  }
+  return result;
+ }
+-module.exports={normalize,metadata,folder};
++module.exports={normalize,metadata,folder,location};
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 0b7d1dc..2fbc1f4 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -355,7 +355,7 @@ async function open(selected) {
+         if(kind==='slide'&&!file.blankStart)try{
+           embeddedFonts=await EOEmbeddedFonts.read(new Uint8Array(file.bytes));
+           if(embeddedFonts.length&&!window.EOMtxDecompressor)await script(window,'/mtx-decompressor.js');
+-          EOEmbeddedFonts.show(frame,embeddedFonts,data=>EOMtxDecompressor.eotToTtf(data));
++          EOEmbeddedFonts.show(frame,embeddedFonts,data=>EOMtxDecompressor.eotToTtf(data),await EOEmbeddedFonts.kinds(new Uint8Array(file.bytes)));
+         }catch(error){console.warn('Embedded fonts',error?.message);}
+         timings.beforeConvert=performance.now();
+         let stats;
+@@ -582,7 +582,7 @@ async function pdf(print=false,ticket,printOptions){
+   try {
+     operation=controller.beginOperation(print?'print':'pdf-export');
+     await EOOperationFeedback.paint(window);
+-    status(t('pdf')+'…',operation.id);
++    if(!print)status(t('pdf')+'…',operation.id);
+     if(file.format!=='pdf'){
+     await script(frame,'/example/local-assets/sdkjs/common/clientpdf/clientpdf.js');
+     await script(frame,'/example/local-assets/sdkjs/common/clientpdf/wasm-pdf.js');
+@@ -593,7 +593,7 @@ async function pdf(print=false,ticket,printOptions){
+     if(file.format!=='pdf')await controller.snapshot();
+     if(abort.signal.aborted)throw Object.assign(Error('PDF export cancelled'),{name:'AbortError',code:'aborted'});
+     const plainCopy=await controller.confirmUnprotectedExport?.();
+-    const result=file.format==='pdf'?{bytes:await controller.serialize(operation),stats:{backend:controller.canSave()?'original-append':'drawingfile'}}:await frame.EODesktopPdf(main.api,file.format,{signal:abort.signal,onProgress:operation.progress,advancedOptions:printOptions?.advancedOptions});
++    const result=file.format==='pdf'?{bytes:await controller.serialize(operation),stats:{backend:controller.canSave()?'original-append':'drawingfile'}}:await frame.EODesktopPdf(main.api,file.format,{signal:abort.signal,onProgress:operation.progress,advancedOptions:printOptions?.advancedOptions,print:print&&!pdfPrinter});
+     if(!['wasm','drawingfile','original-append'].includes(result.stats.backend))throw Error('Native local PDF export unavailable');
+     if(abort.signal.aborted)throw Object.assign(Error('PDF export cancelled'),{name:'AbortError',code:'aborted'});
+     operation.phase('awaiting-output');
+diff --git a/tests/desktop/backstage-native.cjs b/tests/desktop/backstage-native.cjs
+index 7f6f4da..0470a1f 100644
+--- a/tests/desktop/backstage-native.cjs
++++ b/tests/desktop/backstage-native.cjs
+@@ -35,8 +35,8 @@ const pass=name=>{rows.push({name,pass:true});console.log('PASS '+name)};
+    await frame.locator('#fm-btn-info').click();
+    const info=frame.locator('#panel-info');
+    await info.locator('.eo-info-action').first().waitFor();
+-   assert.equal(await info.locator('.eo-info-action').count(),3);
+-   assert.equal(await info.locator('.eo-info-action').last().innerText(),'Move to another window');
++   assert.equal(await info.locator('.eo-info-action').count(),2);
++   assert.deepEqual(await info.locator('.eo-info-action').allInnerTexts(),['Rename','Save As']);
+    if(format!=='pdf'){const field=info.locator('#id-info-title input');await field.fill('Public '+format+' review');await field.press('Tab');
+    assert.equal(await page.evaluate(()=>EOLocalSession.api.asc_getCoreProps().asc_getTitle()),'Public '+format+' review');}
+    await info.locator('.eo-info-action').first().click();
+diff --git a/tests/desktop/backstage-order.test.cjs b/tests/desktop/backstage-order.test.cjs
+index 91d6577..0eda6d5 100644
+--- a/tests/desktop/backstage-order.test.cjs
++++ b/tests/desktop/backstage-order.test.cjs
+@@ -59,14 +59,11 @@ test('F12 opens the Save As window at once instead of the empty Save As page of
+ test('Export enters the native format chooser, preserving PDF and non-PDF choices',async()=>{
+  const f=await fixture();f.fm.fireEvent('item:click',[f.fm,'elx-export']);assert.deepEqual(f.commands,['hide','export']);
+ });
+-test('Info keeps shared properties and exposes native Rename and tab/window move actions',async()=>{
+- const f=await fixture();const target={find:selector=>f.nodes.get(selector)||{append(...items){this.items=items;f.nodes.set(selector,this);return this},find(){return this}}};
+- f.bs.refreshInfoTiles({$el:target});
+- const actions=f.nodes.get('.elx-info-actions');assert(actions?.items?.length,'native actions appended to shared Info');
+- const text=actions.items.map(el=>el[0].caption);
+- assert(text.includes('Renommer'));assert(text.includes('Move to another window'));
+- for(const button of actions.items)button[0].events.click();
+- assert(f.commands.includes('rename'));assert(f.commands.includes('move-menu'));
++test('Info asks for the place of the file and offers Rename and Save As, without moving to another window',()=>{
++ const source=fs.readFileSync(path.join(__dirname,'../../desktop/backstage.js'),'utf8');
++ for(const call of ['documentLocation','documentShowFolder','documentCopyPath'])assert(source.includes('parent.eoDesktop.'+call));
++ for(const command of ['rename','save-as'])assert(source.includes("return action('"+command+"')"));
++ assert(!source.includes('tabMoveOtherWindow'));
+ });
+ 
+ test('#87: with a preview editor the hidden preview item would send Print and PDF export to Info',async()=>{
+diff --git a/tests/desktop/recent-portal.test.cjs b/tests/desktop/recent-portal.test.cjs
+index afdbe53..4e250c5 100644
+--- a/tests/desktop/recent-portal.test.cjs
++++ b/tests/desktop/recent-portal.test.cjs
+@@ -2,10 +2,15 @@
+ /* SPDX-License-Identifier: AGPL-3.0-only */
+ 'use strict';
+ const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
+-const {folder}=require(path.join(__dirname,'..','..','desktop','recent-files.cjs'));
++const {folder,location}=require(path.join(__dirname,'..','..','desktop','recent-files.cjs'));
+ test('recent files show the real folder instead of the one of the document portal',async()=>{
+  const asked=[],lookup=answer=>async target=>{asked.push(target);return answer;};
+  assert.equal(await folder('/home/a/Dokumente/b.docx',lookup(null)),'/home/a/Dokumente');assert.equal(asked.length,0);
+  assert.equal(await folder('/run/user/1000/doc/3f2a/b.docx',lookup('/media/stick/b.docx')),'/media/stick');
+  assert.equal(await folder('/run/user/1000/doc/3f2a/b.docx',lookup(null)),'');
+ });
++test('File > Info shows the path people know, and none rather than the one of the document portal',async()=>{
++ assert.equal(await location('/home/a/b.docx',async()=>null),'/home/a/b.docx');
++ assert.equal(await location('/run/user/1000/doc/3f2a/b.docx',async()=>'/media/stick/b.docx'),'/media/stick/b.docx');
++ assert.equal(await location('/run/user/1000/doc/3f2a/b.docx',async()=>null),null);
++});
+diff --git a/tools/desktop/i18n-extra.json b/tools/desktop/i18n-extra.json
+index f3188c7..35019c2 100644
+--- a/tools/desktop/i18n-extra.json
++++ b/tools/desktop/i18n-extra.json
+@@ -78,6 +78,7 @@
+     "saveInvalid": "The conversion did not produce a valid file. The original was not changed.",
+     "pdfRecoveryOff": "AutoRecover is not available for PDF files. Save manually; these settings apply to Office files.",
+     "opPreparing": "Preparing…",
++    "opPrinting": "Sending to the printer…",
+     "opRuntime": "Loading engine…",
+     "opConverting": "Converting…",
+     "opAwaiting": "Waiting for your choice…",
+@@ -263,6 +264,7 @@
+     "saveInvalid": "La conversion n’a pas produit de fichier valide. L’original n’a pas été modifié.",
+     "pdfRecoveryOff": "La récupération automatique n’est pas disponible pour les PDF. Enregistrez manuellement ; ces réglages concernent les fichiers Office.",
+     "opPreparing": "Préparation…",
++    "opPrinting": "Envoi à l’imprimante…",
+     "opRuntime": "Chargement du moteur…",
+     "opConverting": "Conversion…",
+     "opAwaiting": "En attente de votre choix…",
+@@ -465,6 +467,7 @@
+     "saveInvalid": "Die Konvertierung hat keine gültige Datei erzeugt. Das Original wurde nicht geändert.",
+     "pdfRecoveryOff": "AutoWiederherstellen ist für PDF-Dateien nicht verfügbar. Speichern Sie manuell; diese Einstellungen gelten für Office-Dateien.",
+     "opPreparing": "Vorbereitung…",
++    "opPrinting": "Wird an den Drucker gesendet…",
+     "opRuntime": "Engine wird geladen…",
+     "opConverting": "Konvertierung…",
+     "opAwaiting": "Warten auf Ihre Auswahl…",
+@@ -667,6 +670,7 @@
+     "saveInvalid": "La conversión no produjo un archivo válido. El original no se modificó.",
+     "pdfRecoveryOff": "La autorrecuperación no está disponible para archivos PDF. Guarde el archivo manualmente; estos ajustes solo se aplican a los archivos de Office.",
+     "opPreparing": "Preparando…",
++    "opPrinting": "Enviando a la impresora…",
+     "opRuntime": "Cargando el motor…",
+     "opConverting": "Convirtiendo…",
+     "opAwaiting": "Esperando su elección…",
+@@ -869,6 +873,7 @@
+     "saveInvalid": "La conversione non ha prodotto un file valido. L’originale non è stato modificato.",
+     "pdfRecoveryOff": "Recupero automatico non è disponibile per i file PDF. Salva manualmente; queste impostazioni si applicano ai file Office.",
+     "opPreparing": "Preparazione…",
++    "opPrinting": "Invio alla stampante…",
+     "opRuntime": "Caricamento del motore…",
+     "opConverting": "Conversione…",
+     "opAwaiting": "In attesa della scelta…",
+@@ -1071,6 +1076,7 @@
+     "saveInvalid": "A conversão não produziu um arquivo válido. O original não foi alterado.",
+     "pdfRecoveryOff": "A Recuperação Automática não está disponível para PDFs. Salve manualmente; estas configurações se aplicam a arquivos do Office.",
+     "opPreparing": "Preparando…",
++    "opPrinting": "Enviando para a impressora…",
+     "opRuntime": "Carregando o mecanismo…",
+     "opConverting": "Convertendo…",
+     "opAwaiting": "Aguardando sua escolha…",
+@@ -1273,6 +1279,7 @@
+     "saveInvalid": "A conversão não produziu um ficheiro válido. O original não foi alterado.",
+     "pdfRecoveryOff": "A Recuperação Automática não está disponível para PDFs. Guarde manualmente; estas definições aplicam-se a ficheiros do Office.",
+     "opPreparing": "A preparar…",
++    "opPrinting": "A enviar para a impressora…",
+     "opRuntime": "A carregar o motor…",
+     "opConverting": "A converter…",
+     "opAwaiting": "A aguardar a sua escolha…",
+@@ -1475,6 +1482,7 @@
+     "saveInvalid": "De conversie heeft geen geldig bestand opgeleverd. Het origineel is niet gewijzigd.",
+     "pdfRecoveryOff": "Automatisch herstellen is niet beschikbaar voor PDF-bestanden. Sla handmatig op; deze instellingen gelden voor Office-bestanden.",
+     "opPreparing": "Voorbereiden…",
++    "opPrinting": "Naar de printer verzenden…",
+     "opRuntime": "Engine laden…",
+     "opConverting": "Converteren…",
+     "opAwaiting": "Wachten op uw keuze…",
+@@ -1677,6 +1685,7 @@
+     "saveInvalid": "Konwersja nie utworzyła prawidłowego pliku. Oryginalny plik nie został zmieniony.",
+     "pdfRecoveryOff": "Autoodzyskiwanie nie jest dostępne dla plików PDF. Zapisuj ręcznie; te ustawienia dotyczą plików pakietu Office.",
+     "opPreparing": "Przygotowywanie…",
++    "opPrinting": "Wysyłanie do drukarki…",
+     "opRuntime": "Ładowanie silnika…",
+     "opConverting": "Konwertowanie…",
+     "opAwaiting": "Oczekiwanie na wybór…",
+@@ -1879,6 +1888,7 @@
+     "saveInvalid": "Преобразование не создало корректный файл. Оригинал не изменён.",
+     "pdfRecoveryOff": "Автовосстановление недоступно для PDF-файлов. Сохраняйте вручную; эти параметры применяются к файлам Office.",
+     "opPreparing": "Подготовка…",
++    "opPrinting": "Подготовка…",
+     "opRuntime": "Загрузка движка…",
+     "opConverting": "Преобразование…",
+     "opAwaiting": "Ожидание вашего выбора…",
+@@ -2081,6 +2091,7 @@
+     "saveInvalid": "変換で有効なファイルが生成されませんでした。元のファイルは変更されていません。",
+     "pdfRecoveryOff": "PDFファイルでは自動回復は利用できません。手動で保存してください。これらの設定はOffice ファイルに適用されます。",
+     "opPreparing": "準備中…",
++    "opPrinting": "準備中…",
+     "opRuntime": "エンジンを読み込み中…",
+     "opConverting": "変換中…",
+     "opAwaiting": "選択を待っています…",
+@@ -2283,6 +2294,7 @@
+     "saveInvalid": "转换未生成有效文件。原文件未被更改。",
+     "pdfRecoveryOff": "PDF 文件无法使用自动恢复。请手动保存；这些设置适用于 Office 文件。",
+     "opPreparing": "正在准备…",
++    "opPrinting": "正在准备…",
+     "opRuntime": "正在加载引擎…",
+     "opConverting": "正在转换…",
+     "opAwaiting": "等待您的选择…",
+@@ -2488,6 +2500,7 @@
+     "saveInvalid": "轉換未產生有效的檔案。原始檔案未變更。",
+     "pdfRecoveryOff": "PDF 檔案無法使用自動回復。請手動儲存；這些設定適用於 Office 檔案。",
+     "opPreparing": "正在準備…",
++    "opPrinting": "正在準備…",
+     "opRuntime": "正在載入引擎…",
+     "opConverting": "正在轉換…",
+     "opAwaiting": "等待您的選擇…",
+@@ -2693,6 +2706,7 @@
+     "saveInvalid": "لم ينتج التحويل ملفًا صالحًا. لم يتغير الملف الأصلي.",
+     "pdfRecoveryOff": "الاسترداد التلقائي غير متاح لملفات PDF. احفظ يدويًا؛ هذه الإعدادات تنطبق على ملفات Office.",
+     "opPreparing": "جارٍ التحضير…",
++    "opPrinting": "جارٍ التحضير…",
+     "opRuntime": "جارٍ تحميل المحرك…",
+     "opConverting": "جارٍ التحويل…",
+     "opAwaiting": "بانتظار اختيارك…",
+@@ -2898,6 +2912,7 @@
+     "saveInvalid": "The conversion did not produce a valid file. The original was not changed.",
+     "pdfRecoveryOff": "AutoRecover is not available for PDF files. Save manually; these settings apply to Office files.",
+     "opPreparing": "Hazırlanır…",
++    "opPrinting": "Hazırlanır…",
+     "opRuntime": "Mühərrik yüklənir…",
+     "opConverting": "Çevrilir…",
+     "opAwaiting": "Seçiminiz gözlənilir…",
+@@ -3102,6 +3117,7 @@
+     "saveInvalid": "Пераўтварэнне не стварыла правільны файл. Арыгінал не змяніўся.",
+     "pdfRecoveryOff": "AutoRecover недаступны для файлаў PDF. Захоўвайце ўручную; гэтыя налады прымяняюцца да файлаў Office.",
+     "opPreparing": "Падрыхтоўка…",
++    "opPrinting": "Падрыхтоўка…",
+     "opRuntime": "Загрузка рухавіка…",
+     "opConverting": "Пераўтварэнне…",
+     "opAwaiting": "Чаканне вашага выбару…",
+@@ -3310,6 +3326,7 @@
+     "saveInvalid": "Конвертирането не произведе валиден файл. Оригиналът не беше променен.",
+     "pdfRecoveryOff": "AutoRecover не е наличен за PDF файлове. Запазвайте ръчно; тези настройки се прилагат за Office файлове.",
+     "opPreparing": "Подготовка…",
++    "opPrinting": "Подготовка…",
+     "opRuntime": "Зареждане на двигателя…",
+     "opConverting": "Преобразуване…",
+     "opAwaiting": "Изчакване на вашия избор…",
+@@ -3515,6 +3532,7 @@
+     "saveInvalid": "La conversió no ha produït un fitxer vàlid. L'original no s'ha modificat.",
+     "pdfRecoveryOff": "L'AutoRecover no està disponible per als fitxers PDF. Desa manualment; aquesta configuració s'aplica als fitxers d'Office.",
+     "opPreparing": "Preparant…",
++    "opPrinting": "Preparant…",
+     "opRuntime": "Carregant el motor…",
+     "opConverting": "Convertint…",
+     "opAwaiting": "Esperant la vostra elecció…",
+@@ -3720,6 +3738,7 @@
+     "saveInvalid": "Převod nevytvořil platný soubor. Původní soubor nebyl změněn.",
+     "pdfRecoveryOff": "Automatické obnovení není pro soubory PDF dostupné. Ukládejte ručně; tato nastavení platí pro soubory Office.",
+     "opPreparing": "Příprava…",
++    "opPrinting": "Příprava…",
+     "opRuntime": "Načítání jádra…",
+     "opConverting": "Převádění…",
+     "opAwaiting": "Čekání na vaši volbu…",
+@@ -3925,6 +3944,7 @@
+     "saveInvalid": "Konverteringen gav ikke en gyldig fil. Originalen er ikke ændret.",
+     "pdfRecoveryOff": "Automatisk gendannelse er ikke tilgængelig for PDF-filer. Gem manuelt; disse indstillinger gælder for Office-filer.",
+     "opPreparing": "Forbereder…",
++    "opPrinting": "Forbereder…",
+     "opRuntime": "Indlæser motor…",
+     "opConverting": "Konverterer…",
+     "opAwaiting": "Venter på dit valg…",
+@@ -4130,6 +4150,7 @@
+     "saveInvalid": "Η μετατροπή δεν παρήγαγε έγκυρο αρχείο. Το πρωτότυπο δεν άλλαξε.",
+     "pdfRecoveryOff": "Το AutoRecover δεν είναι διαθέσιμο για αρχεία PDF. Αποθηκεύετε χειροκίνητα· αυτές οι ρυθμίσεις ισχύουν για αρχεία Office.",
+     "opPreparing": "Προετοιμασία…",
++    "opPrinting": "Προετοιμασία…",
+     "opRuntime": "Φόρτωση μηχανής…",
+     "opConverting": "Μετατροπή…",
+     "opAwaiting": "Αναμονή επιλογής…",
+@@ -4335,6 +4356,7 @@
+     "saveInvalid": "Bihurketak ez du fitxategi baliogarria sortu. Jatorrizkoa ez da aldatu.",
+     "pdfRecoveryOff": "AutoRecover ez dago eskuragarri PDF fitxategietarako. Gorde eskuz; ezarpen hauek Office fitxategiei aplikatzen zaizkie.",
+     "opPreparing": "Prestatzen…",
++    "opPrinting": "Prestatzen…",
+     "opRuntime": "Motorra kargatzen…",
+     "opConverting": "Bihurtzen…",
+     "opAwaiting": "Zure aukeraren zain…",
+@@ -4542,6 +4564,7 @@
+     "saveInvalid": "Muunnos ei tuottanut kelvollista tiedostoa. Alkuperäistä ei ole muutettu.",
+     "pdfRecoveryOff": "Automaattinen palautus ei ole käytettävissä PDF-tiedostoille. Tallenna manuaalisesti; nämä asetukset koskevat Office-tiedostoja.",
+     "opPreparing": "Valmistellaan…",
++    "opPrinting": "Valmistellaan…",
+     "opRuntime": "Ladataan moottoria…",
+     "opConverting": "Muunnetaan…",
+     "opAwaiting": "Odotetaan valintaasi…",
+@@ -4747,6 +4770,7 @@
+     "saveInvalid": "A conversión non produciu un ficheiro válido. O orixinal non se cambiou.",
+     "pdfRecoveryOff": "AutoRecover non está dispoñible para os ficheiros PDF. Garde manualmente; esta configuración aplícase aos ficheiros de Office.",
+     "opPreparing": "Preparando…",
++    "opPrinting": "Preparando…",
+     "opRuntime": "Cargando o motor…",
+     "opConverting": "Convertendo…",
+     "opAwaiting": "Agardando a súa elección…",
+@@ -4952,6 +4976,7 @@
+     "saveInvalid": "ההמרה לא יצרה קובץ תקין. המקור לא השתנה.",
+     "pdfRecoveryOff": "AutoRecover אינו זמין לקבצי PDF. שמרו ידנית; הגדרות אלה חלות על קבצי Office.",
+     "opPreparing": "בהכנה…",
++    "opPrinting": "בהכנה…",
+     "opRuntime": "טוען מנוע…",
+     "opConverting": "ממיר…",
+     "opAwaiting": "ממתין לבחירתך…",
+@@ -5157,6 +5182,7 @@
+     "saveInvalid": "Az átalakítás nem hozott létre érvényes fájlt. Az eredeti fájl nem módosult.",
+     "pdfRecoveryOff": "Az automatikus helyreállítás PDF-fájlokhoz nem érhető el. Mentse manuálisan; ezek a beállítások Office-fájlokra vonatkoznak.",
+     "opPreparing": "Előkészítés…",
++    "opPrinting": "Előkészítés…",
+     "opRuntime": "Motor betöltése…",
+     "opConverting": "Konvertálás…",
+     "opAwaiting": "Várakozás a választásra…",
+@@ -5362,6 +5388,7 @@
+     "saveInvalid": "The conversion did not produce a valid file. The original was not changed.",
+     "pdfRecoveryOff": "AutoRecover is not available for PDF files. Save manually; these settings apply to Office files.",
+     "opPreparing": "Նախապատրաստում…",
++    "opPrinting": "Նախապատրաստում…",
+     "opRuntime": "Շարժիչի բեռնում…",
+     "opConverting": "Փոխակերպում…",
+     "opAwaiting": "Սպասում է ձեր ընտրությանը…",
+@@ -5565,6 +5592,7 @@
+     "saveInvalid": "Konversi tidak menghasilkan file yang valid. File asli tidak diubah.",
+     "pdfRecoveryOff": "AutoRecover tidak tersedia untuk file PDF. Simpan secara manual; pengaturan ini berlaku untuk file Office.",
+     "opPreparing": "Menyiapkan…",
++    "opPrinting": "Menyiapkan…",
+     "opRuntime": "Memuat mesin…",
+     "opConverting": "Mengonversi…",
+     "opAwaiting": "Menunggu pilihan Anda…",
+@@ -5770,6 +5798,7 @@
+     "saveInvalid": "변환 결과 유효한 파일이 생성되지 않았습니다. 원본은 변경되지 않았습니다.",
+     "pdfRecoveryOff": "PDF 파일에는 자동 복구를 사용할 수 없습니다. 수동으로 저장하세요. 이 설정은 Office 파일에 적용됩니다.",
+     "opPreparing": "준비 중…",
++    "opPrinting": "준비 중…",
+     "opRuntime": "엔진 로드 중…",
+     "opConverting": "변환 중…",
+     "opAwaiting": "선택을 기다리는 중…",
+@@ -5975,6 +6004,7 @@
+     "saveInvalid": "The conversion did not produce a valid file. The original was not changed.",
+     "pdfRecoveryOff": "AutoRecover is not available for PDF files. Save manually; these settings apply to Office files.",
+     "opPreparing": "ກຳລັງກຽມ…",
++    "opPrinting": "ກຳລັງກຽມ…",
+     "opRuntime": "ກຳລັງໂຫຼດເຄື່ອງຈັກ…",
+     "opConverting": "ກຳລັງແປງ…",
+     "opAwaiting": "ລໍຖ້າການເລືອກຂອງທ່ານ…",
+@@ -6178,6 +6208,7 @@
+     "saveInvalid": "Konvertēšana neradīja derīgu failu. Oriģināls netika mainīts.",
+     "pdfRecoveryOff": "AutoRecover nav pieejams PDF failiem. Saglabājiet manuāli; šie iestatījumi attiecas uz Office failiem.",
+     "opPreparing": "Sagatavošana…",
++    "opPrinting": "Sagatavošana…",
+     "opRuntime": "Dzinēja ielāde…",
+     "opConverting": "Pārveidošana…",
+     "opAwaiting": "Gaida jūsu izvēli…",
+@@ -6383,6 +6414,7 @@
+     "saveInvalid": "Penukaran tidak menghasilkan fail yang sah. Asal tidak diubah.",
+     "pdfRecoveryOff": "AutoRecover tidak tersedia untuk fail PDF. Simpan secara manual; tetapan ini terpakai pada fail Office.",
+     "opPreparing": "Menyediakan…",
++    "opPrinting": "Menyediakan…",
+     "opRuntime": "Memuatkan enjin…",
+     "opConverting": "Menukar…",
+     "opAwaiting": "Menunggu pilihan anda…",
+@@ -6597,6 +6629,7 @@
+     "saveInvalid": "Konverteringen ga ikke en gyldig fil. Originalen er ikke endret.",
+     "pdfRecoveryOff": "Automatisk gjenoppretting er ikke tilgjengelig for PDF-filer. Lagre manuelt; disse innstillingene gjelder for Office-filer.",
+     "opPreparing": "Forbereder…",
++    "opPrinting": "Forbereder…",
+     "opRuntime": "Laster motor…",
+     "opConverting": "Konverterer…",
+     "opAwaiting": "Venter på valget ditt…",
+@@ -6803,6 +6836,7 @@
+     "saveInvalid": "Conversia nu a produs un fișier valid. Originalul nu a fost modificat.",
+     "pdfRecoveryOff": "Recuperarea automată nu este disponibilă pentru fișierele PDF. Salvați manual; aceste setări se aplică fișierelor Office.",
+     "opPreparing": "Pregătire…",
++    "opPrinting": "Pregătire…",
+     "opRuntime": "Încărcarea motorului…",
+     "opConverting": "Conversie…",
+     "opAwaiting": "Se așteaptă alegerea dvs.…",
+@@ -7008,6 +7042,7 @@
+     "saveInvalid": "The conversion did not produce a valid file. The original was not changed.",
+     "pdfRecoveryOff": "AutoRecover is not available for PDF files. Save manually; these settings apply to Office files.",
+     "opPreparing": "සූදානම් කරමින්…",
++    "opPrinting": "සූදානම් කරමින්…",
+     "opRuntime": "එන්ජිම පූරණය කරමින්…",
+     "opConverting": "පරිවර්තනය කරමින්…",
+     "opAwaiting": "ඔබේ තේරීම බලා සිටී…",
+@@ -7211,6 +7246,7 @@
+     "saveInvalid": "Konverzia nevytvorila platný súbor. Pôvodný súbor sa nezmení.",
+     "pdfRecoveryOff": "AutoRecover nie je k dispozícii pre súbory PDF. Ukladajte ručne; toto nastavenie platí pre súbory Office.",
+     "opPreparing": "Príprava…",
++    "opPrinting": "Príprava…",
+     "opRuntime": "Načítanie jadra…",
+     "opConverting": "Konverzia…",
+     "opAwaiting": "Čakanie na vašu voľbu…",
+@@ -7419,6 +7455,7 @@
+     "saveInvalid": "Pretvorba ni ustvarila veljavne datoteke. Izvirna datoteka se ne spremeni.",
+     "pdfRecoveryOff": "AutoRecover ni na voljo za datoteke PDF. Shranjujte ročno; ta nastavitev velja za datoteke Office.",
+     "opPreparing": "Pripravljanje…",
++    "opPrinting": "Pripravljanje…",
+     "opRuntime": "Nalaganje pogona…",
+     "opConverting": "Pretvarjanje…",
+     "opAwaiting": "Čakanje na vašo izbiro…",
+@@ -7625,6 +7662,7 @@
+     "saveInvalid": "Konvertimi nuk prodhoi një skedar të vlefshëm. Skedari origjinal nuk ndryshohet.",
+     "pdfRecoveryOff": "AutoRecover nuk është i disponueshëm për skedarët PDF. Ruajeni manualisht; ky cilësim zbatohet për skedarët Office.",
+     "opPreparing": "Duke përgatitur…",
++    "opPrinting": "Duke përgatitur…",
+     "opRuntime": "Duke ngarkuar motorin…",
+     "opConverting": "Duke konvertuar…",
+     "opAwaiting": "Në pritje të zgjedhjes suaj…",
+@@ -7830,6 +7868,7 @@
+     "saveInvalid": "Konverzija nije proizvela važeću datoteku. Originalna datoteka se ne menja.",
+     "pdfRecoveryOff": "AutoRecover nije dostupan za PDF datoteke. Čuvajte ručno; ovo podešavanje važi za Office datoteke.",
+     "opPreparing": "Priprema…",
++    "opPrinting": "Priprema…",
+     "opRuntime": "Učitavanje mehanizma…",
+     "opConverting": "Konverzija…",
+     "opAwaiting": "Čekanje vašeg izbora…",
+@@ -8035,6 +8074,7 @@
+     "saveInvalid": "Конверзија није произвела важећу датотеку. Оригинална датотека се не мења.",
+     "pdfRecoveryOff": "AutoRecover није доступан за PDF датотеке. Чувајте ручно; ово подешавање важи за Office датотеке.",
+     "opPreparing": "Припрема…",
++    "opPrinting": "Припрема…",
+     "opRuntime": "Учитавање механизма…",
+     "opConverting": "Конверзија…",
+     "opAwaiting": "Чекање вашег избора…",
+@@ -8240,6 +8280,7 @@
+     "saveInvalid": "Konverteringen gav inte en giltig fil. Originalet har inte ändrats.",
+     "pdfRecoveryOff": "Automatisk återställning är inte tillgänglig för PDF-filer. Spara manuellt; dessa inställningar gäller Office-filer.",
+     "opPreparing": "Förbereder…",
++    "opPrinting": "Förbereder…",
+     "opRuntime": "Läser in motorn…",
+     "opConverting": "Konverterar…",
+     "opAwaiting": "Väntar på ditt val…",
+@@ -8445,6 +8486,7 @@
+     "saveInvalid": "Dönüştürme geçerli bir dosya üretmedi. Özgün dosya değiştirilmedi.",
+     "pdfRecoveryOff": "PDF dosyaları için Otomatik Kurtarma kullanılamıyor. El ile kaydedin; bu ayarlar Office dosyalarına uygulanır.",
+     "opPreparing": "Hazırlanıyor…",
++    "opPrinting": "Hazırlanıyor…",
+     "opRuntime": "Motor yükleniyor…",
+     "opConverting": "Dönüştürülüyor…",
+     "opAwaiting": "Seçiminiz bekleniyor…",
+@@ -8650,6 +8692,7 @@
+     "saveInvalid": "Перетворення не створило дійсний файл. Оригінал не змінено.",
+     "pdfRecoveryOff": "Автовідновлення недоступне для PDF-файлів. Зберігайте вручну; ці параметри застосовуються до файлів Office.",
+     "opPreparing": "Підготовка…",
++    "opPrinting": "Підготовка…",
+     "opRuntime": "Завантаження рушія…",
+     "opConverting": "Перетворення…",
+     "opAwaiting": "Очікування вашого вибору…",
+@@ -8855,6 +8898,7 @@
+     "saveInvalid": "The conversion did not produce a valid file. The original was not changed.",
+     "pdfRecoveryOff": "AutoRecover is not available for PDF files. Save manually; these settings apply to Office files.",
+     "opPreparing": "تیاری جاری ہے…",
++    "opPrinting": "تیاری جاری ہے…",
+     "opRuntime": "انجن لوڈ ہو رہا ہے…",
+     "opConverting": "تبدیلی جاری ہے…",
+     "opAwaiting": "آپ کے انتخاب کا انتظار ہے…",
+@@ -9062,6 +9106,7 @@
+     "saveInvalid": "Chuyển đổi không tạo ra tệp hợp lệ. Tệp gốc không bị thay đổi.",
+     "pdfRecoveryOff": "AutoRecover không khả dụng cho tệp PDF. Hãy lưu thủ công; cài đặt này áp dụng cho tệp Office.",
+     "opPreparing": "Đang chuẩn bị…",
++    "opPrinting": "Đang chuẩn bị…",
+     "opRuntime": "Đang tải bộ máy…",
+     "opConverting": "Đang chuyển đổi…",
+     "opAwaiting": "Đang chờ lựa chọn của bạn…",

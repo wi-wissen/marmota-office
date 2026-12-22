@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:13:37 +0000
+Subject: [PATCH] feat: shape styles for the whole text, nearer stand-ins for
+ missing fonts
+
+---
+ .../main/lib/component/ShapeStylesRibbon.js   | 24 ++++++++++
+ .../common/main/lib/elixir-localfonts/Core.js | 45 ++++++++++++++++++-
+ .../main/app/view/ContextTabs.js              |  1 +
+ .../main/app/elixir-slide/ContextTabs.js      |  1 +
+ 4 files changed, 69 insertions(+), 2 deletions(-)
+
+diff --git a/apps/common/main/lib/component/ShapeStylesRibbon.js b/apps/common/main/lib/component/ShapeStylesRibbon.js
+index 9c982804..f2139ad6 100644
+--- a/apps/common/main/lib/component/ShapeStylesRibbon.js
++++ b/apps/common/main/lib/component/ShapeStylesRibbon.js
+@@ -9,6 +9,7 @@
+  *   new Common.UI.ShapeStylesRibbon({
+  *       lock:  lock list of the control,
+  *       tip:   text of the arrow,
++ *       api:   fn()       the editor
+  *       apply: fn(fill)   fill(asc_CShapeProperty) sets the properties, the host applies them to the selection
+  *   })
+  */
+@@ -103,7 +104,30 @@ define([
+             this.rendered && Common.Utils.ThemeColor.getEffectColors() && this.$el.find('> .elx-ss-grid').html(this.swatches(IN_RIBBON));
+         },
+ 
++        // With the cursor in the text the engine colours only the word there. A style belongs to the whole shape: its
++        // text is selected for that moment, then cursor or selection are back where they were.
++        wholeText: function (run) {
++            var api = this.options.api(), document = api && api.WordControl && api.WordControl.m_oLogicDocument, content, state;
++            if (document) try {
++                var drawings = document.GetCurrentController ? document.GetCurrentController() : document.DrawingObjects;
++                content = drawings && drawings.getTargetDocContent();
++                state = content && content.GetSelectionState();
++                content && content.SelectAll();
++            } catch (e) { content = null; }
++            run();
++            if (content && state) {
++                content.RemoveSelection();
++                content.SetSelectionState(state, state.length - 1);
++                document.Document_UpdateSelectionState();
++                document.Document_UpdateInterfaceState();
++            }
++        },
++
+         use: function (style, column) {
++            this.wholeText(this.apply.bind(this, style, column));
++        },
++
++        apply: function (style, column) {
+             this.options.apply(function (shape) {
+                 var main = color(column, 0), fill;
+                 if (style.fill === 'none') {
+diff --git a/apps/common/main/lib/elixir-localfonts/Core.js b/apps/common/main/lib/elixir-localfonts/Core.js
+index ed209b89..f3e98b97 100644
+--- a/apps/common/main/lib/elixir-localfonts/Core.js
++++ b/apps/common/main/lib/elixir-localfonts/Core.js
+@@ -292,6 +292,18 @@ define([], function () {
+             if (-1 !== this.Status) return true;
+             this.Status = 2;
+             var me = this;
++            // a font that cannot be read: the letters of the packaged Arial, without any the text is drawn on one spot
++            var useSpare = function () {
++                var info = A.g_font_infos[A.g_map_font_index['Liberation Sans']], spare = info && A.g_font_files[info.indexR], tries = 0;
++                (function check() {
++                    if (me.Status === 0) return;
++                    if (!spare || tries++ > 100 || spare.Status === 1) { me.Status = 1; return; }
++                    if (spare.Status !== 0) { spare.LoadFontAsync(basePath, null); setTimeout(check, 50); return; }
++                    me.SetStreamIndex(spare.stream_index);
++                    me.owners.forEach(function (o) { o.info['faceIndex' + o.slot] = 0; });
++                    me.Status = 0;
++                })();
++            };
+             fd.blob().then(function (b) { return b.arrayBuffer(); }).then(function (buf) {
+                 var data = new Uint8Array(buf);
+                 var face = faceIndexOf(data, fd);
+@@ -301,10 +313,10 @@ define([], function () {
+                 if (me['externalCallback']) me['externalCallback']();
+             }).catch(function (e) {
+                 if (window.console) console.warn('[localfonts] cannot read ' + fd.postscriptName, e);
+-                me.Status = 1;
++                useSpare();
+             });
+             // a file that never arrives (virus scanner, network folder) must not hold up the document
+-            setTimeout(function () { if (me.Status === 2) me.Status = 1; }, 10000);
++            setTimeout(function () { if (me.Status === 2) useSpare(); }, 10000);
+             return false;
+         };
+         return L;
+@@ -510,12 +522,41 @@ define([], function () {
+             return caseNames[name.toLowerCase()] || name;
+         };
+         LF.engineName = engineName;
++        // A font nobody has here. The engine took Calibri for every one of them, which looks small and thin in place of
++        // most. Nearer is, in this order: the family it belongs to ("PT Sans Caption" -> "PT Sans"), a font of the kind
++        // the document or the name tells, and otherwise what Microsoft Office shows, a plain font like Arial.
++        var standIn = function (name) {
++            var words = String(name).split(' ');
++            while (words.length > 1) {
++                words.pop();
++                var base = engineName(words.join(' ')), local = LF.resolveName(base);
++                if (/^(symbol|wingdings|webdings)/i.test(base)) continue;
++                if (local) return local;
++                if (A.g_map_font_index[base] !== undefined || (FA.g_fontDictionary.FD_Substitutes[base] && FA.GetInstalledSubstitute(base))) return base;
++            }
++            var kind = FA.DocumentFontFamilies && FA.DocumentFontFamilies[name];
++            if (kind === 'modern' || (!kind && /mono|code\b|console|typewriter/i.test(name))) return 'Courier New';
++            if (kind === 'roman' || (!kind && /serif|roman|garamond|antiqua/i.test(name) && !/sans/i.test(name))) return 'Times New Roman';
++            return 'Arial';
++        };
++        var substitute = FA.GetSubstituteName;
++        if (typeof substitute === 'function') FA.GetSubstituteName = function (name) {
++            var dictionary = this.g_fontDictionary, usual = dictionary.FD_UnknownFontSubstitute;
++            if (name) dictionary.FD_UnknownFontSubstitute = standIn(name);
++            try { return substitute.apply(this, arguments); }
++            finally { dictionary.FD_UnknownFontSubstitute = usual; }
++        };
+         ['GetFontFileWeb', 'GetFontFile'].forEach(function (fn) {
+             var orig = FA[fn];
+             if (typeof orig !== 'function') return;
+             FA[fn] = function (name) {
+                 var n = local.byName[name] ? name : LF.resolveName(name);
+                 if (n && A.g_map_font_index[n] !== undefined && A.g_font_infos[A.g_map_font_index[n]].isLocalFont) return { m_wsFontName: n };
++                if (!n && typeof FA.GetSubstituteName === 'function' && !(FA.DocumentEmbedded && FA.DocumentEmbedded[name])) {
++                    // the stand-in may be a font of this computer, which the engine's own list does not have
++                    n = FA.GetSubstituteName(name);
++                    if (n && n !== name && A.g_map_font_index[n] !== undefined && A.g_font_infos[A.g_map_font_index[n]].isLocalFont) return { m_wsFontName: n };
++                }
+                 var exact = engineName(name);
+                 if (exact !== name) {
+                     var args = Array.prototype.slice.call(arguments);
+diff --git a/apps/documenteditor/main/app/view/ContextTabs.js b/apps/documenteditor/main/app/view/ContextTabs.js
+index cdc2b4bf..9d4d8983 100644
+--- a/apps/documenteditor/main/app/view/ContextTabs.js
++++ b/apps/documenteditor/main/app/view/ContextTabs.js
+@@ -508,6 +508,7 @@ define([
+                 this.btnShpTextBox = this._mirror(t, 'elx-btn-shp-textbox', function () { return tb.btnInsertText; });
+                 this.shpStyles = new Common.UI.ShapeStylesRibbon({
+                     tip: this.txtMoreStyles, lock: this._baseLock(),
++                    api: function () { return DE.getController('ContextTabs').api; },
+                     apply: function (fill) {
+                         var api = DE.getController('ContextTabs').api;
+                         if (!api) return;
+diff --git a/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js b/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js
+index f47cc412..3fbf723d 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js
++++ b/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js
+@@ -243,6 +243,7 @@ define([
+             var _set = Common.enumLock;
+             this.sfStyles = new Common.UI.ShapeStylesRibbon({
+                 tip: s.txtMoreStyles, lock: [_set.lostConnect, _set.noSlides, _set.disableOnStart],
++                api: function () { return me.api; },
+                 apply: function (fill) { if (!me.api) return; var props = new Asc.asc_CShapeProperty(); fill(props); me.api.ShapeApply(props); me.done(); }
+             }).render($p.find('#sf-styles'));
+             this.controls.push(this.sfStyles);

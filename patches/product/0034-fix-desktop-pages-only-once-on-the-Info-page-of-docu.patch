@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:29:36 +0000
+Subject: [PATCH] fix(desktop): pages only once on the Info page of documents
+
+---
+ desktop/backstage.js | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/desktop/backstage.js b/desktop/backstage.js
+index c44c71f..7998add 100644
+--- a/desktop/backstage.js
++++ b/desktop/backstage.js
+@@ -102,9 +102,9 @@ window.EODesktopBackstage=async function(win,main,info,action){
+  };
+  bs.enhanceSaveAs=function(){const panel=ensurePanel('saveas');if(!panel)return;panel.$el.empty().append($('<button class="btn btn-primary" type="button"/>').text(t('saveAs')).on('click',()=>action('save-as')),$('<button data-action="rename" type="button"/>').text(bs.txtRename).on('click',()=>{fm.hide();action('rename')}))};
+  const INFO={
+-  en:{copy:'Copy path',copied:'Path copied',show:'Open file location',size:'Size',slides:'Slides',hiddenSlides:'Hidden slides',pages:'Pages',sheets:'Sheets',hiddenSheets:'Hidden sheets',printed:'Last printed',category:'Categories',unsaved:'Not saved yet'},
+-  de:{copy:'Pfad kopieren',copied:'Pfad kopiert',show:'Dateispeicherort öffnen',size:'Größe',slides:'Folien',hiddenSlides:'Ausgeblendete Folien',pages:'Seiten',sheets:'Tabellenblätter',hiddenSheets:'Ausgeblendete Blätter',printed:'Zuletzt gedruckt',category:'Kategorien',unsaved:'Noch nicht gespeichert'},
+-  fr:{copy:'Copier le chemin',copied:'Chemin copié',show:'Ouvrir l’emplacement du fichier',size:'Taille',slides:'Diapositives',hiddenSlides:'Diapositives masquées',pages:'Pages',sheets:'Feuilles',hiddenSheets:'Feuilles masquées',printed:'Dernière impression',category:'Catégories',unsaved:'Pas encore enregistré'}
++  en:{copy:'Copy path',copied:'Path copied',show:'Open file location',size:'Size',slides:'Slides',hiddenSlides:'Hidden slides',sheets:'Sheets',hiddenSheets:'Hidden sheets',printed:'Last printed',category:'Categories',unsaved:'Not saved yet'},
++  de:{copy:'Pfad kopieren',copied:'Pfad kopiert',show:'Dateispeicherort öffnen',size:'Größe',slides:'Folien',hiddenSlides:'Ausgeblendete Folien',sheets:'Tabellenblätter',hiddenSheets:'Ausgeblendete Blätter',printed:'Zuletzt gedruckt',category:'Kategorien',unsaved:'Noch nicht gespeichert'},
++  fr:{copy:'Copier le chemin',copied:'Chemin copié',show:'Ouvrir l’emplacement du fichier',size:'Taille',slides:'Diapositives',hiddenSlides:'Diapositives masquées',sheets:'Feuilles',hiddenSheets:'Feuilles masquées',printed:'Dernière impression',category:'Catégories',unsaved:'Pas encore enregistré'}
+  };
+  const infoText=INFO[String(info.language||'en').slice(0,2)]||INFO.en;
+  let infoRound=0;
+@@ -142,7 +142,7 @@ window.EODesktopBackstage=async function(win,main,info,action){
+    }else if(win.SSE){
+     row(panel,'count',infoText.sheets,number(api.asc_getWorksheetsCount()));
+     row(panel,'hidden',infoText.hiddenSheets,number(api.asc_getHiddenWorksheets().length));
+-   }else if(win.DE)row(panel,'count',infoText.pages,number(api.getCountPages()));
++   }
+   }catch{}
+   const props=api?.asc_getCoreProps?.(),printed=props?.asc_getLastPrinted?.();
+   row(panel,'printed',infoText.printed,printed?panel.dateToString?.(printed)||'':'');

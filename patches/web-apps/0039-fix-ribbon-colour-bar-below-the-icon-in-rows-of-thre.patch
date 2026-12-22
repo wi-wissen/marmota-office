@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:16:32 +0000
+Subject: [PATCH] fix(ribbon): colour bar below the icon in rows of three
+
+---
+ .../main/resources/less/elixir-slide.less              | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/apps/presentationeditor/main/resources/less/elixir-slide.less b/apps/presentationeditor/main/resources/less/elixir-slide.less
+index 90790bd8..2fa21da5 100644
+--- a/apps/presentationeditor/main/resources/less/elixir-slide.less
++++ b/apps/presentationeditor/main/resources/less/elixir-slide.less
+@@ -22,6 +22,16 @@
+         .btn-toolbar {
+             height: 18px;
+         }
++        // the 16 px drawing sits in a box of 24 px: into the middle of the row, the chosen colour in its last three lines
++        .btn-toolbar > .icon {
++            position: relative;
++            top: -2px;
++        }
++        .btn-color-value-line {
++            left: 4px;
++            width: 16px;
++            bottom: 0;
++        }
+     }
+ }
+ 

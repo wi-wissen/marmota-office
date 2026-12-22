@@ -130,6 +130,14 @@ DESKTOP = ('main.cjs', 'menu.cjs', 'decisions.cjs', 'external.cjs', 'display-lan
            'capture.cjs', 'open-diagnostics.cjs', 'save-diagnostics.cjs', 'file-locks.cjs')
 
 
+def patience(file):
+    """A presentation with hundreds of pictures takes a slow computer longer than two minutes to turn into a PDF."""
+    text = file.read_text('utf8')
+    text, n = re.subn(r"\b(?:120000|12e4)\b", '900000', text)
+    assert n == 1, (file, n)
+    file.write_text(text, 'utf8', newline='')
+
+
 def associations(folder):
     """File types on Windows. Templates get their own icon; the name is the class in the registry."""
     kinds = (('documents', 'Text Document', 'docx doc docm odt rtf'), ('documents-template', 'Text Template', 'dotx'),
@@ -167,7 +175,8 @@ def app(folder, built, repo):
     b['fileAssociations'] = associations(folder)
     b['nsis'].update(oneClick=False, perMachine=False, allowElevation=True, artifactName='Marmota-Office-${version}-Setup.${ext}')
     b['nsis'].pop('allowToChangeInstallationDirectory', None)
-    b['nsis']['include'] = 'installer.nsh'
+    b['nsis'].update(include='installer.nsh', installerSidebar='sidebar.bmp', uninstallerSidebar='sidebar.bmp')
+    shutil.copy(repo / 'windows/sidebar.bmp', folder / 'sidebar.bmp')
     shutil.copy(repo / 'windows/installer.nsh', folder / 'installer.nsh')
     (folder / 'package.json').write_text(json.dumps(pkg, indent=2, ensure_ascii=False) + '\n', 'utf8')
     lock = folder / 'package-lock.json'
@@ -202,10 +211,18 @@ def app(folder, built, repo):
         edit(file, rename)
         if file.name == 'de.json':  # "Save As" is "Speichern unter" in German
             edit(file, lambda text: re.sub(r'(?<=peichern )als(?= ?\.\.\.|["\\])', 'unter', text))
+    # The assets of the release were made before our patches: add the messages these brought along.
+    texts = folder.parent / 'product/tools/desktop/i18n-extra.json'
+    for language, extra in json.loads(rename(texts.read_text('utf8'))).items():
+        file = assets / 'desktop-home/i18n' / (language + '.json')
+        known = json.loads(file.read_text('utf8'))
+        if extra.keys() - known.keys():
+            file.write_text(json.dumps({**extra, **known}, ensure_ascii=False, sort_keys=True, indent=2) + '\n', 'utf8')
     for file in assets.glob('sdkjs/*/sdk-all*.js'): scrollbars(file)
     snap_lines(assets / 'sdkjs/cell/sdk-all.js')
     paper(assets)
     spelling(assets / 'sdkjs/common/spell/spell/spell.js')
+    patience(assets / 'sdkjs/common/clientpdf/wasm-pdf.js')
     for system in ('gnome', 'windows'):  # the lists of recent files
         target = assets / 'desktop-home/files' / system
         target.mkdir(parents=True, exist_ok=True)

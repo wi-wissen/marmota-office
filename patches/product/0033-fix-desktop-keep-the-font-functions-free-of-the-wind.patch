@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 15:19:20 +0000
+Subject: [PATCH] fix(desktop): keep the font functions free of the window
+
+---
+ desktop/renderer.js | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 2fbc1f4..336d6bd 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -165,9 +165,6 @@ async function installFonts(win,waitForIndex=false,isCurrent=()=>true,api) {
+   }
+ }
+ 
+-// Presenter View installs the same fonts in its own window.
+-window.EOInstallFonts=installFonts;
+-
+ // Keep readiness notifications across opening, native choices and save/close checks.
+ async function refreshFonts(){
+   if(!fontRefreshRequested||fontRefreshRunning||opening||operationBusy||choosingSaveAs||closeCheck)return;
+@@ -209,6 +206,10 @@ async function drainPending(){
+   try{const selected=await eoDesktop.initial();if(selected?.morePending)pendingRequested=true;await run(async()=>selected?.token?selected:null)}
+   finally{pendingRunning=false;if(pendingRequested)setTimeout(drainPending,0)}
+ }
++
++// Presenter View installs the same fonts in its own window.
++window.EOInstallFonts=installFonts;
++
+ async function warmEditor() {
+   if(opening||editor||frame||window.EOLocalSession)return false;
+   opening=true;window.EOLocalFailure=null;abort=new AbortController();
