@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 18:37:44 +0000
+Subject: [PATCH] fix(slides): one press of Esc ends the show in full screen
+
+---
+ apps/presentationeditor/main/app/view/DocumentPreview.js | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/apps/presentationeditor/main/app/view/DocumentPreview.js b/apps/presentationeditor/main/app/view/DocumentPreview.js
+index 5616f473..4316c959 100644
+--- a/apps/presentationeditor/main/app/view/DocumentPreview.js
++++ b/apps/presentationeditor/main/app/view/DocumentPreview.js
+@@ -342,6 +342,10 @@ define([
+                     if (me.btnDraw) {
+                         me.btnDraw.menu.hide();
+                     }
++                    // the browser keeps the Esc key to itself in full screen; one press ends the show, as in PowerPoint
++                    var show = me.api && me.api.WordControl && me.api.WordControl.DemonstrationManager;
++                    if (!me.stayInWindow && show && show.Mode) me.api.EndDemonstration(true);
++                    me.stayInWindow = false;
+                 }
+ 
+                 setTimeout( function() {
+@@ -582,6 +586,7 @@ define([
+                     this.$el.css('cursor', 'none');
+                 }
+             } else {
++                this.stayInWindow = true;
+                 Common.Utils.cancelFullscreen();
+             }
+         },

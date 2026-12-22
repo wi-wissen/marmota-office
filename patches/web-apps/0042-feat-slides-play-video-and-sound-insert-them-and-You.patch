@@ -1,0 +1,1106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 18:21:55 +0000
+Subject: [PATCH] feat(slides): play video and sound, insert them and YouTube
+ videos
+
+---
+ .../main/lib/elixir-local/Controller.js       |  15 +
+ .../main/resources/less/elixir-chrome.less    |   9 +
+ .../main/app/controller/Toolbar.js            |  26 +-
+ .../main/app/controller/Viewport.js           |  25 +-
+ .../main/app/presenter-view.js                |  29 +-
+ .../main/app/slide-media.js                   | 671 ++++++++++++++++++
+ .../main/app/view/Toolbar.js                  |   4 +
+ apps/presentationeditor/main/locale/de.json   |  16 +
+ apps/presentationeditor/main/locale/en.json   |  16 +
+ apps/presentationeditor/main/locale/es.json   |  16 +
+ apps/presentationeditor/main/locale/fr.json   |  16 +
+ 11 files changed, 840 insertions(+), 3 deletions(-)
+ create mode 100644 apps/presentationeditor/main/app/slide-media.js
+
+diff --git a/apps/common/main/lib/elixir-local/Controller.js b/apps/common/main/lib/elixir-local/Controller.js
+index aefd4013..c7db9d92 100644
+--- a/apps/common/main/lib/elixir-local/Controller.js
++++ b/apps/common/main/lib/elixir-local/Controller.js
+@@ -228,6 +228,21 @@
+     return {url:url,path:'media/'+name};
+    }
+   });
++  // How much the pictures, videos and sounds of the document take: files above 512 MB cannot be saved.
++  api.eoMediaBytes=function(){return resources.reduce(function(sum,resource){return sum+resource.bytes.length;},0);};
++  // A video or sound for a slide: the converter finds it by the name of its picture, and looks for one only if that
++  // name begins with "display8image". Returns the URL of the picture.
++  api.eoAddMedia=function(extension,bytes,type,pictureExtension,picture){
++   var name=(bytes?'display8image-':'local-')+crypto.randomUUID(),pictureUrl;
++   function store(suffix,content,mime){
++    var file=name+'.'+suffix,url=URL.createObjectURL(new Blob([content],{type:mime}));
++    urls.push(url);resources.push({path:'media/'+file,bytes:content});imageUrls.set(file,url);imageUrls.set('media/'+file,url);add.call(docUrls,file,url);
++    return url;
++   }
++   pictureUrl=store(pictureExtension,picture,resourceMimeType('x.'+pictureExtension));
++   if(bytes)store(extension,bytes,type);
++   return pictureUrl;
++  };
+   function addImage(file,imageOptions){return pictures.insert(file,imageOptions);}
+   var downloadMailMerge=api.asc_DownloadAsMailMerge;
+   var startMailMerge=api.asc_StartMailMerge;
+diff --git a/apps/common/main/resources/less/elixir-chrome.less b/apps/common/main/resources/less/elixir-chrome.less
+index e636f22c..68c71d2d 100644
+--- a/apps/common/main/resources/less/elixir-chrome.less
++++ b/apps/common/main/resources/less/elixir-chrome.less
+@@ -934,3 +934,12 @@ body.elx-chrome .elx-docname.elx-compact .elx-docstate-txt { display: none; }
+ .eo-local-password .body .box > .input-row:first-child {
+     height: auto;
+ }
++
++.online-video-dlg .body .box > .input-row:last-child {
++    height: auto;
++    margin: 8px 0 14px;
++
++    > label.light:not(.checkbox-indeterminate) {
++        line-height: 1.4;
++    }
++}
+diff --git a/apps/presentationeditor/main/app/controller/Toolbar.js b/apps/presentationeditor/main/app/controller/Toolbar.js
+index 41d041f7..65fa0f25 100644
+--- a/apps/presentationeditor/main/app/controller/Toolbar.js
++++ b/apps/presentationeditor/main/app/controller/Toolbar.js
+@@ -421,7 +421,7 @@ define([
+             Common.Gateway.on('insertlink',                             _.bind(this.insertLink, this));
+             Common.Gateway.on('insertplaintext',                        _.bind(this.insertPlainText, this));
+             toolbar.btnInsAudio && toolbar.btnInsAudio.on('click',      _.bind(this.onAddAudio, this));
+-            toolbar.btnInsVideo && toolbar.btnInsVideo.on('click',      _.bind(this.onAddVideo, this));
++            toolbar.btnInsVideo && toolbar.btnInsVideo.menu.on('item:click', _.bind(function (menu, item) { item.value === 'online' ? this.onAddOnlineVideo() : this.onAddVideo(); }, this));
+ 
+             this.onSetupCopyStyleButton();
+             this.onBtnChangeState('undo:disabled', toolbar.btnUndo, toolbar.btnUndo.isDisabled());
+@@ -2996,6 +2996,30 @@ define([
+             this.api && this.api.asc_AddVideo();
+         },
+ 
++        textOnlineVideo: 'Insert YouTube video',
++        textOnlineVideoLink: 'Link to the video:',
++        textOnlineVideoNote: 'The presentation keeps only a picture and the link. Playing needs an internet connection and sends data to YouTube.',
++        textOnlineVideoWrong: 'This is not a link to a YouTube video.',
++
++        onAddOnlineVideo: function() {
++            var me = this;
++            (new Common.Views.TextInputDialog({
++                title: me.textOnlineVideo,
++                label: me.textOnlineVideoLink,
++                description: me.textOnlineVideoNote,
++                width: 420,
++                cls: 'modal-dlg online-video-dlg',
++                inputConfig: {
++                    allowBlank: false,
++                    validation: function(value) { return window.slideMedia.isOnline(value.trim()) ? true : me.textOnlineVideoWrong; }
++                },
++                handler: function(result, value) {
++                    if (result == 'ok') window.slideMedia.addOnline(value.trim());
++                    else Common.NotificationCenter.trigger('edit:complete', me.toolbar);
++                }
++            })).show();
++        },
++
+         onApiCanCopyCut: function(can) {
+             if (this._state.can_copycut !== can) {
+                 this.toolbar.lockToolbar(Common.enumLock.copyLock, !can, {array: [this.toolbar.btnCopy, this.toolbar.btnCut]});
+diff --git a/apps/presentationeditor/main/app/controller/Viewport.js b/apps/presentationeditor/main/app/controller/Viewport.js
+index 2811e62e..06478a9e 100644
+--- a/apps/presentationeditor/main/app/controller/Viewport.js
++++ b/apps/presentationeditor/main/app/controller/Viewport.js
+@@ -45,10 +45,11 @@ define([
+     'core',
+     'common/main/lib/view/Header',
+     'common/main/lib/view/SearchBar',
++    'presentationeditor/main/app/slide-media',
+     'presentationeditor/main/app/view/DocumentPreview',
+     'presentationeditor/main/app/view/Viewport'
+ //    'documenteditor/main/app/view/LeftMenu'
+-], function (Viewport) {
++], function (core, Header, SearchBar, SlideMedia) {
+     'use strict';
+ 
+     PE.Controllers.Viewport = Backbone.Controller.extend(_.assign({
+@@ -126,6 +127,7 @@ define([
+             Common.NotificationCenter.on('api:disconnect',              this.onApiCoAuthoringDisconnect.bind(this));
+             this.api.asc_registerCallback('asc_onEndDemonstration',      this.onShowEnd.bind(this));
+             this.askForInk();
++            this.playMedia();
+         },
+ 
+         getApi: function() {
+@@ -375,6 +377,17 @@ define([
+             };
+         },
+ 
++        // Video and sound, in the desktop app; the engine itself plays nothing.
++        playMedia: function () {
++            var bridge = null;
++            try { bridge = window.parent.EODesktopMediaAvailable === true && window.parent.eoDesktop; } catch (e) {}
++            if (!bridge) return;
++            window.slideMedia = SlideMedia.install(this.api, {
++                play: this.textMediaPlay, pause: this.textMediaPause, mute: this.textMediaMute, unmute: this.textMediaUnmute, position: this.textMediaPosition,
++                browser: this.textMediaBrowser, format: this.textMediaFormat, missing: this.textMediaMissing, online: this.textMediaOnline, large: this.textMediaLarge
++            }, { limit: 300 * 1024 * 1024, preview: function (id) { return bridge.onlineVideoPicture(id); } });
++        },
++
+         onFileMenu: function (opts) {
+             var me = this;
+             var _need_disable =  opts == 'show';
+@@ -490,6 +503,16 @@ define([
+         textFitWidth: 'Fit to Width',
+         textInkTitle: 'Ink annotations',
+         textKeepInk: 'Do you want to keep your ink annotations?',
++        textMediaBrowser: 'Open in the browser',
++        textMediaFormat: 'This {0} file cannot be played. Videos as MP4 or WebM and sound as MP3 work.',
++        textMediaLarge: 'The videos, sounds and pictures of a presentation can take up to {0} MB in total.',
++        textMediaMissing: 'The file of this video or sound is missing in the presentation.',
++        textMediaMute: 'Mute',
++        textMediaOnline: 'The online video could not be played. Check the internet connection, or open it in the browser.',
++        textMediaPause: 'Pause',
++        textMediaPlay: 'Play',
++        textMediaPosition: 'Position in the video',
++        textMediaUnmute: 'Unmute',
+         textKeep: 'Keep',
+         textDiscard: 'Discard'
+     }, PE.Controllers.Viewport));
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+index 57570c66..04189bab 100644
+--- a/apps/presentationeditor/main/app/presenter-view.js
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -184,6 +184,7 @@
+         pen.imageSmoothingQuality = 'high';
+         [show.Canvas, show.Overlay].forEach(function (layer) {
+             if (layer) pen.drawImage(layer, area.x, area.y, area.w, area.h, 0, 0, ui.canvas.width, ui.canvas.height);
++            if (layer === show.Canvas && media) media.paint(pen, ui.canvas.width, ui.canvas.height);
+         });
+     };
+     // The display of the audience may have far fewer pixels than this one. Then a slide that stands still is drawn
+@@ -196,6 +197,7 @@
+         sheet.height = ui.canvas.height;
+         player.drawFrame(sheet, { x: 0, y: 0, w: sheet.width, h: sheet.height });
+         ui.canvas.getContext('2d').drawImage(sheet, 0, 0);
++        if (media) media.paint(ui.canvas.getContext('2d'), sheet.width, sheet.height);
+     };
+     var frame = function () {
+         requestAnimationFrame(frame);
+@@ -203,6 +205,14 @@
+         if (watched !== show.Canvas) { unwatch(); watch(show.Canvas); dirty = true; }
+         var moving = show.Transition.IsPlaying();
+         if (show.SlideNum !== current) { update(show.SlideNum); dirty = true; }
++        if (media) {
++            // the controls stay as long as something plays or is paused
++            var playing = media.current();
++            if (playing && !mediaBar.drawing) mediaBar.show(playing);
++            if (media.moving() || playing !== played) dirty = true;
++            if (!playing && played) mediaBar.hide();
++            played = playing;
++        }
+         if (dirty || moving) { copy(); dirty = moving; still = performance.now(); }
+         else if (still && performance.now() - still > 250) { still = 0; sharpen(); }
+     };
+@@ -213,6 +223,17 @@
+         var box = ui.canvas.getBoundingClientRect();
+         return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
+     };
++    // Video and sound on the slide under the pointer get their controls here too (slide-media.js).
++    var media = null, mediaBar = null, played = null, mediaAway = null;
++    var controls = function (e) {
++        if (!media || tool) return;
++        var at = place(e), drawing = media.hit(at.x, at.y);
++        if (drawing && drawing !== mediaBar.drawing) mediaBar.show(drawing);
++        clearTimeout(mediaAway);
++        mediaAway = setTimeout(function gone() {
++            if (mediaBar.holding() || mediaBar.el.matches(':hover')) mediaAway = setTimeout(gone, 1000); else mediaBar.hide();
++        }, 2500);
++    };
+     var hand = function (e) {
+         if (!show.Canvas) return;
+         var at = place(e), area = show.Transition.Rect, scale = show.Canvas.width / show.Canvas.clientWidth;
+@@ -232,7 +253,7 @@
+     };
+     var listen = function () {
+         ui.canvas.addEventListener('pointerdown', function (e) { closeMenu(); if (laser) return; ui.canvas.setPointerCapture(e.pointerId); hand(e); });
+-        ui.canvas.addEventListener('pointermove', function (e) { if (laser) point(e); else hand(e); });
++        ui.canvas.addEventListener('pointermove', function (e) { if (laser) point(e); else { hand(e); controls(e); } });
+         ui.canvas.addEventListener('pointerup', function (e) { if (!laser) hand(e); });
+         ui.canvas.addEventListener('pointerleave', function () { if (laser) point(null); });
+         ui.canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+@@ -463,6 +484,11 @@
+         ui.slide = element('div', 'pv-slide', root);
+         ui.stage = element('div', 'pv-stage', root);
+         ui.canvas = element('canvas', '', ui.stage);
++        media = host.slideMedia || null;
++        if (media) mediaBar = media.bar(document, ui.stage, function (drawing) {
++            var width = ui.stage.clientWidth;
++            return Object.assign(media.place(drawing, width), { space: { left: 6, top: 6, width: width - 12, height: ui.stage.clientHeight - 6 } });
++        });
+         ui.dot = element('div', 'pv-dot', ui.stage);
+         ui.dot.hidden = true;
+         ui.finish = element('div', 'pv-finish', ui.stage);
+@@ -563,6 +589,7 @@
+         window.addEventListener('pagehide', function () {
+             if (blank) setBlank(blank);
+             if (zoomed) setZoom(null);
++            if (mediaBar) mediaBar.remove();
+             unwatch();
+             restore();
+             api.asc_StopInkDrawer();
+diff --git a/apps/presentationeditor/main/app/slide-media.js b/apps/presentationeditor/main/app/slide-media.js
+new file mode 100644
+index 00000000..a411f596
+--- /dev/null
++++ b/apps/presentationeditor/main/app/slide-media.js
+@@ -0,0 +1,671 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Marmota Office contributors
++ * SPDX-License-Identifier: AGPL-3.0-only
++ *
++ * Video and sound on slides. The engine knows which picture of a slide is a video or a sound and when an animation
++ * starts, pauses or stops it, but leaves the playing to its host. This is the host: it answers the engine's media
++ * commands with ordinary <video> and <audio> elements above the slide, in the editor and in a slide show, and adds
++ * new media to the document. A YouTube video is a picture with a link, as PowerPoint stores it; it is loaded from
++ * youtube-nocookie.com only when somebody plays it, without YouTube's own controls.
++ */
++define([], function () {
++    'use strict';
++
++    var ICONS = {
++        play: 'M8 5.500v13l11-6.500z', pause: 'M7 5h3.500v14H7zM13.5 5H17v14h-3.500z',
++        sound: 'M4 9.500h3.500L12 5.500v13l-4.5-4H4zM15 8.500v1.700a2.5 2.5 0 0 1 0 3.600v1.700a4 4 0 0 0 0-7zM15 5v1.700a5.5 5.5 0 0 1 0 10.600V19a7 7 0 0 0 0-14z',
++        mute: 'M4 9.500h3.500L12 5.500v13l-4.5-4H4zM21 9.900l-1.2-1.2-2.3 2.3-2.3-2.300L14 9.900l2.3 2.300L14 14.500l1.2 1.2 2.3-2.3 2.3 2.3 1.2-1.2-2.3-2.300z',
++        open: 'M5 5h6v2H7v10h10v-4h2v6H5zM13 5h6v6h-2V8.400l-6.3 6.3-1.4-1.400L15.6 7H13z'
++    };
++    var YOUTUBE = 'https://www.youtube-nocookie.com';
++    var FILES = { video: 'mp4 m4v mov webm mkv ogv', audio: 'mp3 m4a aac wav ogg oga opus flac' };
++    var TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', ogv: 'video/ogg',
++        mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac' };
++
++    var youtubeId = function (link) {
++        var url;
++        try { url = new URL(link); } catch (e) { return null; }
++        var host = url.hostname.replace(/^(www|m|music)\./, ''), id = null;
++        if (host === 'youtu.be') id = url.pathname.slice(1);
++        else if (host === 'youtube.com' || host === 'youtube-nocookie.com')
++            id = url.searchParams.get('v') || (/^\/(?:embed|shorts|live|v)\/([^/]+)/.exec(url.pathname) || [])[1];
++        return /^[\w-]{11}$/.test(id || '') ? id : null;
++    };
++    var youtubeStart = function (link) {
++        var value = '';
++        try { var query = new URL(link).searchParams; value = query.get('start') || query.get('t') || ''; } catch (e) {}
++        var parts = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(value) || [];
++        return (+parts[1] || 0) * 3600 + (+parts[2] || 0) * 60 + (+parts[3] || 0);
++    };
++    var clock = function (t) {
++        t = Math.max(0, Math.floor(t || 0));
++        var h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
++        return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
++    };
++
++    // ---- players: play, pause, seek, mute, remove; time, length, playing, muted, visible --------------------
++    var filePlayer = function (options) {
++        var el = document.createElement(options.video ? 'video' : 'audio'), started = false;
++        el.preload = 'auto';
++        el.loop = options.loop;
++        el.volume = options.volume;
++        el.muted = options.muted;
++        el.playsInline = true;
++        el.disablePictureInPicture = true;
++        el.addEventListener('playing', function () { started = true; });
++        el.addEventListener('error', function () { options.failed(); });
++        el.src = options.url;
++        return {
++            el: el,
++            play: function () { var going = el.play(); going && going.catch(function () {}); },
++            pause: function () { el.pause(); },
++            seek: function (t) { el.currentTime = t; },
++            mute: function (on) { el.muted = on; },
++            remove: function () { el.pause(); el.removeAttribute('src'); el.load(); },
++            time: function () { return el.currentTime; },
++            length: function () { return isFinite(el.duration) ? el.duration : 0; },
++            playing: function () { return !el.paused && !el.ended; },
++            ended: function () { return el.ended; },
++            muted: function () { return el.muted; },
++            // until the first picture is there the slide's own picture stays
++            visible: function () { return options.video && started && el.videoWidth > 0; }
++        };
++    };
++    var youtubePlayer = function (options) {
++        var el = document.createElement('iframe'), state = { playerState: -1 }, at = 0, wanted = true, ready = false, shown = false;
++        el.allow = 'autoplay; encrypted-media';
++        el.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
++        el.src = YOUTUBE + '/embed/' + options.id + '?enablejsapi=1&autoplay=1&controls=0&rel=0&iv_load_policy=3&playsinline=1&disablekb=1&fs=0' +
++            (options.start ? '&start=' + options.start : '') + '&origin=' + encodeURIComponent(location.origin);
++        var send = function (message) {
++            message.id = 1;
++            message.channel = 'widget';
++            el.contentWindow && el.contentWindow.postMessage(JSON.stringify(message), YOUTUBE);
++        };
++        var call = function (name, args) { send({ event: 'command', func: name, args: args || [] }); };
++        var hello = setInterval(function () { send({ event: 'listening' }); }, 250);
++        var patience = setTimeout(function () { options.failed(true); }, 15000);
++        var hear = function (e) {
++            if (e.source !== el.contentWindow || e.origin !== YOUTUBE) return;
++            var message;
++            try { message = JSON.parse(e.data); } catch (error) { return; }
++            if (!ready) {
++                ready = true;
++                clearInterval(hello);
++                clearTimeout(patience);
++                ['onStateChange', 'onError'].forEach(function (name) { call('addEventListener', [name]); });
++                call('setVolume', [Math.round(options.volume * 100)]);
++                if (options.muted) call('mute');
++                call(wanted ? 'playVideo' : 'pauseVideo');
++            }
++            if (message.event === 'onError') options.failed(true);
++            if (message.info && typeof message.info === 'object') Object.assign(state, message.info);
++            if (message.event === 'onStateChange') state.playerState = message.info;
++            if (message.info && message.info.currentTime !== undefined) at = performance.now();
++            if (state.playerState === 1) shown = true;
++            if (state.playerState === 0) { if (options.loop) call('playVideo'); else shown = false; }
++        };
++        window.addEventListener('message', hear);
++        var playing = function () { return ready ? state.playerState === 1 || state.playerState === 3 : wanted; };
++        return {
++            el: el,
++            play: function () { wanted = true; if (ready) call('playVideo'); },
++            pause: function () { wanted = false; if (ready) call('pauseVideo'); },
++            seek: function (t) { state.currentTime = t; at = performance.now(); if (ready) call('seekTo', [t, true]); },
++            mute: function (on) { state.muted = on; if (ready) call(on ? 'mute' : 'unMute'); },
++            remove: function () { clearInterval(hello); clearTimeout(patience); window.removeEventListener('message', hear); },
++            time: function () { return Math.min(state.duration || 0, (state.currentTime || 0) + (state.playerState === 1 && at ? (performance.now() - at) / 1000 : 0)); },
++            length: function () { return state.duration || 0; },
++            playing: playing,
++            ended: function () { return state.playerState === 0; },
++            muted: function () { return !!state.muted; },
++            visible: function () { return shown; }
++        };
++    };
++
++    // ---- the bar with the controls, in any window ------------------------------------------------------------
++    var CSS = '.sm-bar{position:absolute;z-index:30;box-sizing:border-box;height:44px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:8px;background:rgba(28,28,28,.92);color:#fff;' +
++        'font:13px/1 "Inter","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;user-select:none;touch-action:none;cursor:default;box-shadow:0 2px 10px #0006}.sm-bar[hidden]{display:none}' +
++        '.sm-bar button{flex:none;width:34px;height:34px;padding:5px;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer}.sm-bar button:hover{background:#fff3}' +
++        '.sm-bar button:focus-visible,.sm-bar .sm-seek:focus-visible{outline:2px solid #fff}.sm-bar button[hidden]{display:none!important}.sm-bar svg{display:block;width:24px;height:24px;fill:currentColor}' +
++        '.sm-seek{flex:1;min-width:30px;height:28px;display:flex;align-items:center;cursor:pointer}.sm-seek i{display:block;width:100%;height:5px;border-radius:3px;background:linear-gradient(90deg,#f06a3f var(--at,0%),#fff6 var(--at,0%))}' +
++        '.sm-time{flex:none}.sm-note{position:absolute;z-index:31;transform:translate(-50%,-50%);max-width:80%;padding:12px 16px;border-radius:8px;background:rgba(28,28,28,.92);color:#fff;font:15px/1.4 "Inter","Segoe UI",system-ui,sans-serif;text-align:center}';
++    var style = function (doc) {
++        if (doc.getElementById('sm-style')) return;
++        var el = doc.createElement('style');
++        el.id = 'sm-style';
++        el.textContent = CSS;
++        doc.head.appendChild(el);
++    };
++
++    var install = function (api, text, options) {
++        var control = function () { return api.WordControl; };
++        var show = function () { var c = control(), s = c && c.DemonstrationManager; return s && s.Mode ? s : null; };
++        var logic = function () { return control().m_oLogicDocument; };
++        var items = {}, bars = [], stageEdit = null, ticking = false, selected = null;
++
++        // ---- what is on the slides ----------------------------------------------------------------------------
++        var mediaOf = function (drawing) { return drawing && drawing.getUniMedia && drawing.getUniMedia() || null; };
++        var linkOf = function (drawing) {
++            var media = mediaOf(drawing), link = media && media.media || '';
++            return /^https?:/i.test(link) ? link : null;
++        };
++        var isMedia = function (drawing) {
++            var media = mediaOf(drawing);
++            return !!media && (media.type === 7 || media.type === 8);
++        };
++        var isVideo = function (drawing) {
++            // some programs store a sound as a video file
++            return mediaOf(drawing).type === 7 && !/\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma)$/i.test(mediaOf(drawing).media || '');
++        };
++        var flat = function (drawings) {
++            return (drawings || []).reduce(function (all, drawing) { return all.concat(drawing, drawing.spTree ? flat(drawing.spTree) : []); }, []);
++        };
++        var slideOf = function (number) { return logic().Slides[number]; };
++        var mediaOn = function (slide) { return slide ? flat(slide.cSld.spTree).filter(isMedia) : []; };
++        // Volume, repetition and so on are in the time line of the slide.
++        var settings = function (drawing) {
++            var found = null, slide = drawing.parent && drawing.parent.timing ? drawing.parent : null, id = drawing.Get_Id();
++            for (var i = 0; !slide && i < logic().Slides.length; i++) if (mediaOn(slideOf(i)).indexOf(drawing) >= 0) slide = slideOf(i);
++            try {
++                slide.timing.getTimingRootNode().traverseTimeNodes(function (node) {
++                    if (node.cMediaNode && node.cMediaNode.getTargetObjectId() === id) found = node.cMediaNode;
++                });
++            } catch (e) {}
++            var time = found && found.cTn, repeat = time && time.repeatCount, volume = found && typeof found.vol === 'number' ? found.vol : 80000;
++            return {
++                // PowerPoint writes 80000 for a video at full volume
++                volume: Math.max(0, Math.min(1, volume / 80000)),
++                muted: !!(found && found.mute),
++                loop: repeat === 'indefinite' || repeat === -1 || repeat >= 100000,
++                slides: found && found.numSld > 1 ? found.numSld : 1,
++                whole: !!(found && found.fullScrn),
++                hide: !!found && found.showWhenStopped === false
++            };
++        };
++
++        // ---- where it is, in pixels of the parent -------------------------------------------------------------
++        var middle = function (drawing) {
++            var t = drawing.transform;
++            return t ? { x: t.TransformPointX(drawing.extX / 2, drawing.extY / 2), y: t.TransformPointY(drawing.extX / 2, drawing.extY / 2) } :
++                { x: drawing.x + drawing.extX / 2, y: drawing.y + drawing.extY / 2 };
++        };
++        var box = function (drawing, scale, left, top) {
++            var at = middle(drawing), w = drawing.extX * scale, h = drawing.extY * scale;
++            return { left: left + at.x * scale - w / 2, top: top + at.y * scale - h / 2, width: w, height: h,
++                rot: drawing.getFullRotate ? drawing.getFullRotate() : 0, flipH: drawing.getFullFlipH && drawing.getFullFlipH(), flipV: drawing.getFullFlipV && drawing.getFullFlipV() };
++        };
++        var showArea = function (s) {
++            var ratio = s.Canvas.width / s.Canvas.clientWidth || 1, area = s.Transition.Rect;
++            return { left: area.x / ratio, top: area.y / ratio, width: area.w / ratio, height: area.h / ratio };
++        };
++        var showBox = function (s, drawing) {
++            var area = showArea(s);
++            return box(drawing, area.width / logic().GetWidthMM(), area.left, area.top);
++        };
++        var editStage = function () {
++            var view = control().m_oMainView.HtmlElement.getBoundingClientRect();
++            if (!stageEdit) {
++                stageEdit = document.createElement('div');
++                stageEdit.className = 'slide-media';
++                document.body.appendChild(stageEdit);
++            }
++            stageEdit.style.cssText = 'position:fixed;overflow:hidden;pointer-events:none;z-index:8;left:' + view.left + 'px;top:' + view.top + 'px;width:' + view.width + 'px;height:' + view.height + 'px';
++            return view;
++        };
++        var editBox = function (drawing, view) {
++            var page = logic().CurPage, paper = control().m_oDrawingDocument, a = paper.ConvertCoordsToCursorWR(0, 0, page, null, true), b = paper.ConvertCoordsToCursorWR(100, 0, page, null, true);
++            return box(drawing, (b.X - a.X) / 100, a.X + control().X - view.left, a.Y + control().Y - view.top);
++        };
++
++        // ---- playing ------------------------------------------------------------------------------------------
++        var tellAll = function () { bars.forEach(function (bar) { bar.update(); }); };
++        var remove = function (item) {
++            if (!item) return;
++            delete items[item.id];
++            item.player.remove();
++            item.frame.remove();
++            tellAll();
++        };
++        var note = function (drawing, message) {
++            var s = show();
++            if (!s) { Common.UI.warning({ msg: message }); return; }
++            var place = showBox(s, drawing), el = document.createElement('div');
++            style(document);
++            el.className = 'sm-note';
++            el.textContent = message;
++            el.style.left = place.left + place.width / 2 + 'px';
++            el.style.top = place.top + place.height / 2 + 'px';
++            s.DemonstrationDiv.appendChild(el);
++            setTimeout(function () { el.remove(); }, 5000);
++        };
++        var openLink = function (drawing) { window.open(linkOf(drawing), '_blank'); };
++        var start = function (drawing) {
++            var s = show(), id = drawing.Get_Id(), link = linkOf(drawing), how = settings(drawing), item = { id: id, drawing: drawing, how: how, slides: how.slides, slide: s ? s.SlideNum : logic().CurPage, inShow: !!s };
++            var failed = function (online) {
++                if (items[id] !== item) return;
++                remove(item);
++                note(drawing, online ? text.online : text.format.replace('{0}', (/\.(\w+)$/.exec(mediaOf(drawing).media || '') || ['', '?'])[1].toUpperCase()));
++            };
++            if (link) {
++                var video = youtubeId(link);
++                if (!video) { openLink(drawing); return null; }
++                item.online = true;
++                item.player = youtubePlayer({ id: video, start: youtubeStart(link), loop: how.loop, volume: how.volume, muted: how.muted, failed: failed });
++            } else {
++                var name = drawing.getMediaFileName(), url = name && AscCommon.g_oDocumentUrls.getImageUrl(name);
++                if (!url) { note(drawing, text.missing); return null; }
++                item.player = filePlayer({ url: url, video: isVideo(drawing), loop: how.loop, volume: how.volume, muted: how.muted, failed: failed });
++            }
++            item.frame = document.createElement('div');
++            item.frame.className = 'slide-media-frame';
++            item.frame.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;opacity:0';
++            item.frame.appendChild(item.player.el);
++            items[id] = item;
++            if (s) s.DemonstrationDiv.insertBefore(item.frame, s.Canvas.nextSibling);
++            else { editStage(); stageEdit.insertBefore(item.frame, stageEdit.firstChild); }
++            place(item);
++            tick();
++            return item;
++        };
++        var play = function (drawing, from) {
++            var item = items[drawing.Get_Id()] || start(drawing);
++            if (!item) return;
++            if (from !== undefined && item.player.time() !== from) item.player.seek(from);
++            item.player.play();
++            tick();
++            tellAll();
++        };
++        var toggle = function (drawing) {
++            var item = items[drawing.Get_Id()];
++            if (item && item.player.playing()) item.player.pause(); else play(drawing);
++            tellAll();
++        };
++        var place = function (item) {
++            var s = show(), where, full = item.inShow && item.how.whole;
++            if (item.inShow) {
++                if (!s) return;
++                where = full ? Object.assign(showArea(s), { rot: 0 }) : showBox(s, item.drawing);
++            } else where = editBox(item.drawing, editStage());
++            var css = item.frame.style, crop = !full && item.drawing.blipFill && item.drawing.blipFill.srcRect;
++            css.left = where.left + 'px';
++            css.top = where.top + 'px';
++            css.width = where.width + 'px';
++            css.height = where.height + 'px';
++            css.transform = 'rotate(' + where.rot + 'rad) scale(' + (where.flipH ? -1 : 1) + ',' + (where.flipV ? -1 : 1) + ')';
++            css.background = full ? '#000' : '';
++            css.opacity = item.player.visible() && !(item.how.hide && item.player.ended()) ? 1 : 0;
++            if (!item.styled) {
++                item.styled = true;
++                var c = item.crop = crop && typeof crop.l === 'number' && crop.r - crop.l > 1 && crop.b - crop.t > 1 ? { l: crop.l / 100, t: crop.t / 100, w: (crop.r - crop.l) / 100, h: (crop.b - crop.t) / 100 } : { l: 0, t: 0, w: 1, h: 1 };
++                // YouTube puts titles and suggestions at its upper and lower edge: a frame of three times the height keeps them outside
++                item.player.el.style.cssText = item.online ? 'position:absolute;border:0;left:0;top:-100%;width:100%;height:300%;pointer-events:none' :
++                    'position:absolute;max-width:none;object-fit:' + (full ? 'contain' : 'fill') + ';left:' + -c.l / c.w * 100 + '%;top:' + -c.t / c.h * 100 + '%;width:' + 100 / c.w + '%;height:' + 100 / c.h + '%';
++            }
++        };
++        // Keeps everything in place while it moves, is resized or scrolled.
++        var tick = function () {
++            if (ticking) return;
++            ticking = true;
++            var step = function () {
++                Object.keys(items).forEach(function (id) {
++                    var item = items[id];
++                    if (!item.drawing.IsUseInDocument() || !item.inShow && (item.slide !== logic().CurPage || show())) remove(item); else place(item);
++                });
++                if (editBar && editBar.drawing && !show() && chosen() !== editBar.drawing) api.callMediaPlayerCommand('hideMediaControl', null);
++                bars.forEach(function (bar) { bar.follow(); });
++                if (Object.keys(items).length || bars.some(function (bar) { return bar.drawing; })) requestAnimationFrame(step); else ticking = false;
++            };
++            requestAnimationFrame(step);
++        };
++
++        // ---- controls -----------------------------------------------------------------------------------------
++        // where(drawing) gives the place of the picture and of the area the bar may use
++        var makeBar = function (doc, parent, where) {
++            style(doc);
++            var el = doc.createElement('div'), bar = { el: el, drawing: null }, hold = false, last = '';
++            el.className = 'sm-bar';
++            el.hidden = true;
++            var button = function (name, run) {
++                var b = doc.createElement('button');
++                b.type = 'button';
++                b.tabIndex = -1;
++                b.icon = function (icon, label) {
++                    if (b.name === icon) return;
++                    b.name = icon;
++                    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[icon] + '"/></svg>';
++                    b.title = label;
++                    b.setAttribute('aria-label', label);
++                };
++                b.addEventListener('click', function () { if (bar.drawing) run(); });
++                el.appendChild(b);
++                return b;
++            };
++            var item = function () { return bar.drawing && items[bar.drawing.Get_Id()]; };
++            var main = button('play', function () { toggle(bar.drawing); });
++            var seek = doc.createElement('div'), time = doc.createElement('span');
++            seek.className = 'sm-seek';
++            seek.setAttribute('role', 'slider');
++            seek.setAttribute('aria-label', text.position);
++            seek.appendChild(doc.createElement('i'));
++            time.className = 'sm-time';
++            el.appendChild(seek);
++            el.appendChild(time);
++            var mute = button('sound', function () { var it = item(); if (it) { it.player.mute(!it.player.muted()); bar.update(); } });
++            var open = button('open', function () { var it = item(); if (it) it.player.pause(); openLink(bar.drawing); });
++            open.icon('open', text.browser);
++            // the slide below must not get these, and the keyboard keeps driving the slides
++            ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mousemove', 'mouseup', 'click', 'dblclick', 'wheel'].forEach(function (name) {
++                el.addEventListener(name, function (e) { e.stopPropagation(); if (name === 'pointerdown' || name === 'mousedown') e.preventDefault(); });
++            });
++            var jump = function (e) {
++                var it = item(), r = seek.getBoundingClientRect();
++                if (it && it.player.length()) it.player.seek(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * it.player.length());
++                bar.update();
++            };
++            seek.addEventListener('pointerdown', function (e) { hold = true; seek.setPointerCapture(e.pointerId); jump(e); });
++            seek.addEventListener('pointermove', function (e) { if (hold) jump(e); });
++            seek.addEventListener('pointerup', function () { hold = false; });
++            bar.update = function () {
++                if (!bar.drawing) return;
++                var it = item(), on = !!it && it.player.playing(), length = it ? it.player.length() : 0, now = it ? it.player.time() : 0;
++                main.icon(on ? 'pause' : 'play', on ? text.pause : text.play);
++                mute.hidden = !it;
++                if (it) mute.icon(it.player.muted() ? 'mute' : 'sound', it.player.muted() ? text.unmute : text.mute);
++                open.hidden = !linkOf(bar.drawing);
++                seek.style.setProperty('--at', (length ? now / length * 100 : 0) + '%');
++                var label = clock(now) + (length ? ' / ' + clock(length) : '');
++                if (label !== last) { time.textContent = last = label; seek.setAttribute('aria-valuetext', label); }
++            };
++            bar.follow = function () {
++                if (!bar.drawing) return;
++                if (!bar.drawing.IsUseInDocument()) { bar.hide(); return; }
++                var at = where(bar.drawing);
++                if (!at) return;
++                var width = Math.max(Math.min(260, at.space.width), Math.min(at.width - 16, 640)), below = at.below || at.height < 110;
++                var left = at.left + at.width / 2 - width / 2, top = below ? at.top + at.height + 8 : at.top + at.height - 52;
++                el.style.width = width + 'px';
++                el.style.left = Math.max(at.space.left, Math.min(left, at.space.left + at.space.width - width)) + 'px';
++                el.style.top = Math.max(at.space.top, Math.min(top, at.space.top + at.space.height - 48)) + 'px';
++                bar.update();
++            };
++            bar.show = function (drawing) {
++                bar.drawing = drawing;
++                el.hidden = false;
++                bar.follow();
++                tick();
++            };
++            bar.hide = function () { bar.drawing = null; hold = false; el.hidden = true; };
++            bar.remove = function () { bar.hide(); el.remove(); bars.splice(bars.indexOf(bar), 1); };
++            bar.holding = function () { return hold; };
++            parent.appendChild(el);
++            bars.push(bar);
++            return bar;
++        };
++
++        // ---- slide show ---------------------------------------------------------------------------------------
++        // The topmost video or sound at a point of the slide, 0 to 1.
++        var hit = function (x, y) {
++            var s = show(), list = s && mediaOn(slideOf(s.SlideNum));
++            if (!list) return null;
++            x *= logic().GetWidthMM();
++            y *= logic().GetHeightMM();
++            return list.filter(function (drawing) {
++                var at = middle(drawing), rot = -(drawing.getFullRotate ? drawing.getFullRotate() : 0), dx = x - at.x, dy = y - at.y;
++                return Math.abs(dx * Math.cos(rot) - dy * Math.sin(rot)) <= drawing.extX / 2 && Math.abs(dx * Math.sin(rot) + dy * Math.cos(rot)) <= drawing.extY / 2;
++            }).pop() || null;
++        };
++        var showBar = null, away = null, watched = null, touched = null;
++        var watch = function (s) {
++            var div = s.DemonstrationDiv;
++            if (!div || watched === div) return;
++            watched = div;
++            var spot = function (e) {
++                var r = s.Canvas.getBoundingClientRect(), area = showArea(s), scale = r.width / s.Canvas.clientWidth || 1;
++                return hit(((e.clientX - r.left) / scale - area.left) / area.width, ((e.clientY - r.top) / scale - area.top) / area.height);
++            };
++            var free = function (e) { return show() && !api.isDrawSlideshowAnnotations() && !(showBar && showBar.el.contains(e.target)); };
++            // Presenter View hands its clicks to this window; the audience need not see the bar then.
++            div.addEventListener('pointermove', function (e) {
++                if (!e.isTrusted || !free(e)) return;
++                var drawing = spot(e);
++                if (drawing) {
++                    if (!showBar) showBar = makeBar(document, div, function (one) { var now = show(); return now && now.Canvas && Object.assign(showBox(now, one), { space: showArea(now) }); });
++                    if (showBar.drawing !== drawing) showBar.show(drawing);
++                }
++                clearTimeout(away);
++                away = setTimeout(function gone() { if (showBar && (showBar.holding() || showBar.el.matches(':hover'))) away = setTimeout(gone, 1000); else showBar && showBar.hide(); }, drawing ? 2500 : 600);
++            }, true);
++            // A tap on the slide is "next" for the engine, whatever is there.
++            div.addEventListener('pointerdown', function (e) {
++                touched = e.pointerType === 'touch' && free(e) ? spot(e) : null;
++                if (touched) e.stopPropagation();
++            }, true);
++            div.addEventListener('pointerup', function (e) {
++                if (!touched) return;
++                e.stopPropagation();
++                if (spot(e) === touched) press(touched);
++                touched = null;
++            }, true);
++        };
++        // A click on a video: an animation may wait for it, otherwise it plays or pauses.
++        var answered = null, engineClick = null;
++        var press = function (drawing) {
++            var player = show() && show().GetCurrentAnimPlayer();
++            if (player && player.isSpClickTrigger(drawing)) {
++                answered = null;
++                engineClick.call(player, drawing);
++                setTimeout(function () { if (answered !== drawing) toggle(drawing); }, 150);
++            } else toggle(drawing);
++        };
++        // the engine's own files are loaded later than this one
++        var listen = function () {
++            if (engineClick) return;
++            engineClick = AscFormat.CAnimationPlayer.prototype.onSpClick;
++            AscFormat.CAnimationPlayer.prototype.onSpClick = function (drawing) {
++                if (!show() || !isMedia(drawing)) return engineClick.apply(this, arguments);
++                press(drawing);
++                return true;
++            };
++            // "Next" while a video plays: the engine would only end the step that started the video, and nothing
++            // would seem to happen. When no other step follows, the next slide comes at once, as in PowerPoint.
++            var next = AscFormat.CAnimationPlayer.prototype.onNextSlide;
++            AscFormat.CAnimationPlayer.prototype.onNextSlide = function () {
++                return show() && onlyMediaRuns(this) ? false : next.apply(this, arguments);
++            };
++        };
++        var onlyMediaRuns = function (player) {
++            var s = show(), root, steps = null, other = false, media = Object.keys(items).some(function (id) { return items[id].inShow && items[id].slide === s.SlideNum; });
++            if (!media) return false;
++            try {
++                root = player.timings[0].getTimingRootNode();
++                root.traverseTimeNodes(function (node) {
++                    if (node.isMainSequence()) steps = node.getChildrenTimeNodes();
++                    else if (node.isActive() && !node.getChildrenTimeNodes().length && !node.cmd && !node.cMediaNode) other = true;
++                });
++            } catch (e) { return false; }
++            return !!steps && !other && !steps.some(function (step) { return step.isIdle(); });
++        };
++        api.asc_registerCallback('asc_onDemonstrationSlideChanged', function (number) {
++            var s = show();
++            if (s) { listen(); watch(s); }
++            Object.keys(items).forEach(function (id) {
++                var item = items[id];
++                if (!item.inShow) remove(item);
++                else if (item.slide !== number) {
++                    // music may go on over the next slides
++                    if (item.slides > 1 && number > item.slide && s && number < s.GetSlidesCount()) { item.slides -= number - item.slide; item.slide = number; } else remove(item);
++                }
++            });
++            showBar && showBar.hide();
++        });
++        api.asc_registerCallback('asc_onEndDemonstration', function () {
++            Object.keys(items).forEach(function (id) { remove(items[id]); });
++            if (showBar) { showBar.remove(); showBar = null; }
++            clearTimeout(away);
++        });
++
++        // ---- the engine's commands ----------------------------------------------------------------------------
++        var editBar = null;
++        var chosen = function () {
++            var slide = logic().GetCurrentSlide(), all = slide && slide.graphicObjects ? slide.graphicObjects.getSelectedArray() : [];
++            return all.length === 1 ? all[0] : null;
++        };
++        api.callMediaPlayerCommand = function (command, data) {
++            var before = selected, drawing = data && data.getDrawing();
++            this.mediaData = data;
++            if (!command) return;
++            if (/^playFrom/.test(command)) { answered = drawing; play(drawing, parseFloat((/\(([\d.]+)/.exec(command) || [])[1]) || 0); }
++            else if (command === 'play' || command === 'resume') { answered = drawing; play(drawing); }
++            else if (command === 'togglePause') { answered = drawing; toggle(drawing); }
++            else if (command === 'pause') { answered = drawing; drawing && items[drawing.Get_Id()] && items[drawing.Get_Id()].player.pause(); }
++            else if (command === 'stop') { answered = drawing; drawing && remove(items[drawing.Get_Id()]); }
++            else if (!show() && command === 'showMediaControl' && isMedia(drawing)) {
++                if (before && before !== drawing) remove(items[before.Get_Id()]);
++                selected = drawing;
++                if (!editBar) {
++                    editStage();
++                    editBar = makeBar(document, stageEdit, function (one) { var view = editStage(); return Object.assign(editBox(one, view), { below: true, space: { left: 4, top: 4, width: view.width - 8, height: view.height - 4 } }); });
++                    editBar.el.style.pointerEvents = 'auto';
++                }
++                editBar.show(drawing);
++            } else if (!show() && command === 'hideMediaControl') {
++                // the engine also says so for hidden copies of the slide in which nothing is selected
++                if (before && chosen() === before) return;
++                selected = null;
++                if (before) remove(items[before.Get_Id()]);
++                editBar && editBar.hide();
++            }
++        };
++
++        // ---- new media ----------------------------------------------------------------------------------------
++        var insert = function (poster, width, height, kind, extension, link, placeholder) {
++            var room = logic().GetWidthMM() / AscCommon.g_dKoef_pix_to_mm * .6, high = logic().GetHeightMM() / AscCommon.g_dKoef_pix_to_mm * .6, scale = Math.min(1, room / width, high / height);
++            if (link) scale = Math.min(room / width, high / height);
++            api.ImageLoader.LoadImagesWithCallback([poster], function () {
++                var slide = logic().GetCurrentSlide(), maker = slide && slide.graphicObjects, image = { src: poster, Image: { width: width * scale, height: height * scale } };
++                if (!maker) return;
++                image[kind + 'Url'] = 'file.' + extension;
++                if (link) maker.createImage = function () {
++                    var made = Object.getPrototypeOf(maker).createImage.apply(maker, arguments), media = new AscFormat.UniMedia();
++                    media.type = 7;
++                    media.media = link;
++                    made.nvPicPr.nvPr.setUniMedia(media);
++                    return made;
++                };
++                try { logic().addImages([image], placeholder); } finally { delete maker.createImage; }
++                Common.NotificationCenter.trigger('edit:complete');
++            });
++        };
++        var blobOf = function (canvas, type) { return new Promise(function (resolve) { canvas.toBlob(resolve, type, .9); }); };
++        var sheet = function (width, height) { var canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; return canvas; };
++        var speaker = function () {
++            var canvas = sheet(256, 256), pen = canvas.getContext('2d');
++            pen.fillStyle = '#5b5b5b';
++            pen.scale(256 / 24, 256 / 24);
++            pen.fill(new Path2D(ICONS.sound));
++            return canvas;
++        };
++        // Its first pictures are often black: take one from a little later.
++        var probe = function (file, kind) {
++            return new Promise(function (resolve, reject) {
++                var el = document.createElement(kind), url = URL.createObjectURL(file), timer = setTimeout(function () { end(new Error('format')); }, 20000);
++                var end = function (error, canvas) { clearTimeout(timer); el.removeAttribute('src'); el.load(); URL.revokeObjectURL(url); error ? reject(error) : resolve(canvas); };
++                el.muted = true;
++                el.preload = 'auto';
++                el.onerror = function () { end(new Error('format')); };
++                el.onloadeddata = function () {
++                    if (kind === 'audio') { end(null, speaker()); return; }
++                    if (!el.videoWidth) { end(new Error('format')); return; }
++                    el.onseeked = function () {
++                        var canvas = sheet(el.videoWidth, el.videoHeight);
++                        canvas.getContext('2d').drawImage(el, 0, 0);
++                        end(null, canvas);
++                    };
++                    el.currentTime = Math.min(1, (isFinite(el.duration) ? el.duration : 1) / 4);
++                };
++                el.src = url;
++            });
++        };
++        var addFile = function (file, kind, placeholder) {
++            var extension = (/\.(\w+)$/.exec(file.name) || ['', ''])[1].toLowerCase(), typed = new Blob([file], { type: TYPES[extension] || file.type });
++            if (file.size + api.eoMediaBytes() > options.limit) { Common.UI.warning({ msg: text.large.replace('{0}', Math.round(options.limit / 1048576)) }); return Promise.resolve(); }
++            return probe(typed, kind).then(function (canvas) {
++                return Promise.all([blobOf(canvas, kind === 'video' ? 'image/jpeg' : 'image/png').then(function (b) { return b.arrayBuffer(); }), file.arrayBuffer()]).then(function (data) {
++                    var url = api.eoAddMedia(extension, new Uint8Array(data[1]), typed.type, kind === 'video' ? 'jpg' : 'png', new Uint8Array(data[0]));
++                    insert(url, kind === 'video' ? canvas.width : 96, kind === 'video' ? canvas.height : 96, kind, extension, null, placeholder);
++                });
++            }).catch(function (e) {
++                if (e && e.message !== 'format') console.error(e);
++                Common.UI.warning({ msg: text.format.replace('{0}', extension.toUpperCase() || '?') });
++            });
++        };
++        var choose = function (kind, placeholder) {
++            var picker = document.createElement('input');
++            picker.type = 'file';
++            picker.accept = FILES[kind].split(' ').map(function (e) { return '.' + e; }).join(',');
++            picker.addEventListener('change', function () { if (picker.files[0]) addFile(picker.files[0], kind, placeholder); }, { once: true });
++            picker.click();
++        };
++        api.asc_AddVideo = function (placeholder) { choose('video', placeholder); };
++        api.asc_AddAudio = function (placeholder) { choose('audio', placeholder); };
++        var addOnline = function (link, placeholder) {
++            var id = youtubeId(link), from = youtubeStart(link);
++            if (!id) return Promise.resolve(false);
++            var canvas = sheet(1280, 720), pen = canvas.getContext('2d');
++            return Promise.resolve(options.preview(id)).catch(function () { return null; }).then(function (bytes) {
++                return bytes ? createImageBitmap(new Blob([bytes])).catch(function () { return null; }) : null;
++            }).then(function (picture) {
++                pen.fillStyle = '#1c1c1c';
++                pen.fillRect(0, 0, 1280, 720);
++                // the small preview has black bars above and below
++                if (picture) { var h = picture.width * 9 / 16; pen.drawImage(picture, 0, (picture.height - h) / 2, picture.width, h, 0, 0, 1280, 720); }
++                pen.fillStyle = 'rgba(28,28,28,.8)';
++                pen.beginPath();
++                pen.arc(640, 360, 84, 0, 7);
++                pen.fill();
++                pen.fillStyle = '#fff';
++                pen.fill(new Path2D('M612 312v96l80-48z'));
++                return blobOf(canvas, 'image/jpeg');
++            }).then(function (blob) { return blob.arrayBuffer(); }).then(function (data) {
++                var url = api.eoAddMedia(null, null, null, 'jpg', new Uint8Array(data));
++                insert(url, 1280, 720, 'video', 'mp4', 'https://www.youtube.com/embed/' + id + '?' + (from ? 'start=' + from + '&' : '') + 'feature=oembed', placeholder);
++                return true;
++            });
++        };
++
++        return api.slideMedia = {
++            addFile: addFile,
++            addOnline: addOnline,
++            isOnline: function (link) { return !!youtubeId(link); },
++            // for Presenter View
++            bar: makeBar,
++            hit: hit,
++            current: function () { return Object.keys(items).map(function (id) { return items[id]; }).filter(function (item) { return item.inShow; }).map(function (item) { return item.drawing; }).pop() || null; },
++            moving: function () { return Object.keys(items).some(function (id) { return items[id].player.playing() && items[id].player.visible() && !items[id].online; }); },
++            place: function (drawing, width) { return box(drawing, width / logic().GetWidthMM(), 0, 0); },
++            paint: function (pen, width, height) {
++                Object.keys(items).forEach(function (id) {
++                    var item = items[id], el = item.player.el;
++                    if (!item.inShow || item.online || item.frame.style.opacity === '0') return;
++                    var at = item.how.whole ? { left: 0, top: 0, width: width, height: height, rot: 0 } : box(item.drawing, width / logic().GetWidthMM(), 0, 0), c = item.crop;
++                    pen.save();
++                    pen.translate(at.left + at.width / 2, at.top + at.height / 2);
++                    pen.rotate(at.rot);
++                    pen.scale(at.flipH ? -1 : 1, at.flipV ? -1 : 1);
++                    pen.drawImage(el, c.l * el.videoWidth, c.t * el.videoHeight, c.w * el.videoWidth, c.h * el.videoHeight, -at.width / 2, -at.height / 2, at.width, at.height);
++                    pen.restore();
++                });
++            },
++            // Links of online videos; the converter keeps only what is after the last slash of them (embedded-fonts.js of the app).
++            links: function () {
++                var all = [], add = function (part) { part && part.cSld && flat(part.cSld.spTree).forEach(function (drawing) { var link = linkOf(drawing); if (link && all.indexOf(link) < 0) all.push(link); }); };
++                logic().Slides.forEach(add);
++                (logic().slideMasters || []).forEach(function (master) { add(master); (master.sldLayoutLst || []).forEach(add); });
++                return all;
++            }
++        };
++    };
++
++    return { install: install, youtubeId: youtubeId, youtubeStart: youtubeStart };
++});
+diff --git a/apps/presentationeditor/main/app/view/Toolbar.js b/apps/presentationeditor/main/app/view/Toolbar.js
+index 45c9f1b6..d14f3979 100644
+--- a/apps/presentationeditor/main/app/view/Toolbar.js
++++ b/apps/presentationeditor/main/app/view/Toolbar.js
+@@ -1150,6 +1150,10 @@ define([
+                             cls: 'btn-toolbar x-huge icon-top',
+                             iconCls: 'toolbar__icon btn-video',
+                             caption: me.capInsertVideo,
++                            menu: new Common.UI.Menu({items: [
++                                {caption: me.mniVideoFromFile, value: 'file'},
++                                {caption: me.mniVideoOnline, value: 'online'}
++                            ]}),
+                             lock: [_set.slideDeleted, _set.lostConnect, _set.noSlides, _set.disableOnStart]
+                         });
+                         me.slideOnlyControls.push(me.btnInsVideo);
+diff --git a/apps/presentationeditor/main/locale/de.json b/apps/presentationeditor/main/locale/de.json
+index 033a7912..2f8cb9e9 100644
+--- a/apps/presentationeditor/main/locale/de.json
++++ b/apps/presentationeditor/main/locale/de.json
+@@ -1795,6 +1795,10 @@
+   "PE.Controllers.Toolbar.textLargeOperator": "Große Operatoren",
+   "PE.Controllers.Toolbar.textLimitAndLog": "Grenzwerte und Logarithmen",
+   "PE.Controllers.Toolbar.textMatrix": "Matrizen",
++  "PE.Controllers.Toolbar.textOnlineVideo": "YouTube-Video einfügen",
++  "PE.Controllers.Toolbar.textOnlineVideoLink": "Link zum Video:",
++  "PE.Controllers.Toolbar.textOnlineVideoNote": "Die Präsentation enthält nur ein Vorschaubild und den Link. Die Wiedergabe braucht Internet und überträgt Daten an YouTube.",
++  "PE.Controllers.Toolbar.textOnlineVideoWrong": "Das ist kein Link zu einem YouTube-Video.",
+   "PE.Controllers.Toolbar.textOperator": "Operatoren",
+   "PE.Controllers.Toolbar.textRadical": "Wurzeln",
+   "PE.Controllers.Toolbar.textScript": "Skripts",
+@@ -2122,6 +2126,16 @@
+   "PE.Controllers.Viewport.textInkTitle": "Freihandanmerkungen",
+   "PE.Controllers.Viewport.textKeep": "Beibehalten",
+   "PE.Controllers.Viewport.textKeepInk": "Möchten Sie Ihre Freihandanmerkungen beibehalten?",
++  "PE.Controllers.Viewport.textMediaBrowser": "Im Browser öffnen",
++  "PE.Controllers.Viewport.textMediaFormat": "Diese {0}-Datei kann nicht wiedergegeben werden. Es funktionieren Videos als MP4 oder WebM und Ton als MP3.",
++  "PE.Controllers.Viewport.textMediaLarge": "Videos, Töne und Bilder einer Präsentation dürfen zusammen höchstens {0} MB groß sein.",
++  "PE.Controllers.Viewport.textMediaMissing": "Die Datei zu diesem Video oder Ton fehlt in der Präsentation.",
++  "PE.Controllers.Viewport.textMediaMute": "Ton aus",
++  "PE.Controllers.Viewport.textMediaOnline": "Das Online-Video konnte nicht wiedergegeben werden. Prüfen Sie die Internetverbindung oder öffnen Sie es im Browser.",
++  "PE.Controllers.Viewport.textMediaPause": "Pause",
++  "PE.Controllers.Viewport.textMediaPlay": "Wiedergeben",
++  "PE.Controllers.Viewport.textMediaPosition": "Position im Video",
++  "PE.Controllers.Viewport.textMediaUnmute": "Ton an",
+   "PE.Views.Animation.str0_5": "0,5 s (sehr schnell)",
+   "PE.Views.Animation.str1": "1 s (schnell)",
+   "PE.Views.Animation.str2": "2 s (Normal)",
+@@ -3316,6 +3330,8 @@
+   "PE.Views.Toolbar.mniCapitalizeWords": "Ersten Buchstaben im Wort großschreiben",
+   "PE.Views.Toolbar.mniCustomTable": "Benutzerdefinierte Tabelle einfügen",
+   "PE.Views.Toolbar.mniImageFromFile": "Bild aus Datei",
++  "PE.Views.Toolbar.mniVideoFromFile": "Dieses Gerät...",
++  "PE.Views.Toolbar.mniVideoOnline": "YouTube-Video...",
+   "PE.Views.Toolbar.mniImageFromStorage": "Bild aus dem Speicher",
+   "PE.Views.Toolbar.mniImageFromUrl": "Bild aus URL",
+   "PE.Views.Toolbar.mniInsertSSE": "Tabelle einfügen",
+diff --git a/apps/presentationeditor/main/locale/en.json b/apps/presentationeditor/main/locale/en.json
+index b3da3f8c..cc643412 100644
+--- a/apps/presentationeditor/main/locale/en.json
++++ b/apps/presentationeditor/main/locale/en.json
+@@ -1808,6 +1808,10 @@
+   "PE.Controllers.Toolbar.textLargeOperator": "Large operators",
+   "PE.Controllers.Toolbar.textLimitAndLog": "Limits and logarithms",
+   "PE.Controllers.Toolbar.textMatrix": "Matrices",
++  "PE.Controllers.Toolbar.textOnlineVideo": "Insert YouTube video",
++  "PE.Controllers.Toolbar.textOnlineVideoLink": "Link to the video:",
++  "PE.Controllers.Toolbar.textOnlineVideoNote": "The presentation keeps only a picture and the link. Playing needs an internet connection and sends data to YouTube.",
++  "PE.Controllers.Toolbar.textOnlineVideoWrong": "This is not a link to a YouTube video.",
+   "PE.Controllers.Toolbar.textOperator": "Operators",
+   "PE.Controllers.Toolbar.textRadical": "Radicals",
+   "PE.Controllers.Toolbar.textScript": "Scripts",
+@@ -2135,6 +2139,16 @@
+   "PE.Controllers.Viewport.textInkTitle": "Ink annotations",
+   "PE.Controllers.Viewport.textKeep": "Keep",
+   "PE.Controllers.Viewport.textKeepInk": "Do you want to keep your ink annotations?",
++  "PE.Controllers.Viewport.textMediaBrowser": "Open in the browser",
++  "PE.Controllers.Viewport.textMediaFormat": "This {0} file cannot be played. Videos as MP4 or WebM and sound as MP3 work.",
++  "PE.Controllers.Viewport.textMediaLarge": "The videos, sounds and pictures of a presentation can take up to {0} MB in total.",
++  "PE.Controllers.Viewport.textMediaMissing": "The file of this video or sound is missing in the presentation.",
++  "PE.Controllers.Viewport.textMediaMute": "Mute",
++  "PE.Controllers.Viewport.textMediaOnline": "The online video could not be played. Check the internet connection, or open it in the browser.",
++  "PE.Controllers.Viewport.textMediaPause": "Pause",
++  "PE.Controllers.Viewport.textMediaPlay": "Play",
++  "PE.Controllers.Viewport.textMediaPosition": "Position in the video",
++  "PE.Controllers.Viewport.textMediaUnmute": "Unmute",
+   "PE.Views.Animation.str0_5": "0.5 s (Very Fast)",
+   "PE.Views.Animation.str1": "1 s (Fast)",
+   "PE.Views.Animation.str2": "2 s (Medium)",
+@@ -3334,6 +3348,8 @@
+   "PE.Views.Toolbar.mniCapitalizeWords": "Capitalize Each Word",
+   "PE.Views.Toolbar.mniCustomTable": "Insert custom table",
+   "PE.Views.Toolbar.mniImageFromFile": "Image from file",
++  "PE.Views.Toolbar.mniVideoFromFile": "This device...",
++  "PE.Views.Toolbar.mniVideoOnline": "YouTube video...",
+   "PE.Views.Toolbar.mniImageFromStorage": "Image from storage",
+   "PE.Views.Toolbar.mniImageFromUrl": "Image from URL",
+   "PE.Views.Toolbar.mniInsertSSE": "Insert Spreadsheet",
+diff --git a/apps/presentationeditor/main/locale/es.json b/apps/presentationeditor/main/locale/es.json
+index 0bac0eb0..ae473e6a 100644
+--- a/apps/presentationeditor/main/locale/es.json
++++ b/apps/presentationeditor/main/locale/es.json
+@@ -1795,6 +1795,10 @@
+   "PE.Controllers.Toolbar.textLargeOperator": "Operadores grandes",
+   "PE.Controllers.Toolbar.textLimitAndLog": "Límites y logaritmos",
+   "PE.Controllers.Toolbar.textMatrix": "Matrices",
++  "PE.Controllers.Toolbar.textOnlineVideo": "Insertar vídeo de YouTube",
++  "PE.Controllers.Toolbar.textOnlineVideoLink": "Enlace al vídeo:",
++  "PE.Controllers.Toolbar.textOnlineVideoNote": "La presentación solo contiene una imagen y el enlace. La reproducción necesita Internet y envía datos a YouTube.",
++  "PE.Controllers.Toolbar.textOnlineVideoWrong": "No es un enlace a un vídeo de YouTube.",
+   "PE.Controllers.Toolbar.textOperator": "Operadores",
+   "PE.Controllers.Toolbar.textRadical": "Radicales",
+   "PE.Controllers.Toolbar.textScript": "Índices",
+@@ -2122,6 +2126,16 @@
+   "PE.Controllers.Viewport.textInkTitle": "Anotaciones de lápiz",
+   "PE.Controllers.Viewport.textKeep": "Conservar",
+   "PE.Controllers.Viewport.textKeepInk": "¿Desea conservar las anotaciones de lápiz?",
++  "PE.Controllers.Viewport.textMediaBrowser": "Abrir en el navegador",
++  "PE.Controllers.Viewport.textMediaFormat": "No se puede reproducir este archivo {0}. Funcionan los vídeos MP4 o WebM y el sonido MP3.",
++  "PE.Controllers.Viewport.textMediaLarge": "Los vídeos, sonidos e imágenes de una presentación pueden ocupar hasta {0} MB en total.",
++  "PE.Controllers.Viewport.textMediaMissing": "Falta el archivo de este vídeo o sonido en la presentación.",
++  "PE.Controllers.Viewport.textMediaMute": "Silenciar",
++  "PE.Controllers.Viewport.textMediaOnline": "No se pudo reproducir el vídeo en línea. Compruebe la conexión a Internet o ábralo en el navegador.",
++  "PE.Controllers.Viewport.textMediaPause": "Pausa",
++  "PE.Controllers.Viewport.textMediaPlay": "Reproducir",
++  "PE.Controllers.Viewport.textMediaPosition": "Posición en el vídeo",
++  "PE.Controllers.Viewport.textMediaUnmute": "Activar sonido",
+   "PE.Views.Animation.str0_5": "0,5 s (muy rápido)",
+   "PE.Views.Animation.str1": "1 s (rápido)",
+   "PE.Views.Animation.str2": "2 s (medio)",
+@@ -3316,6 +3330,8 @@
+   "PE.Views.Toolbar.mniCapitalizeWords": "Poner En Mayúsculas Cada Palabra",
+   "PE.Views.Toolbar.mniCustomTable": "Insertar tabla personalizada",
+   "PE.Views.Toolbar.mniImageFromFile": "Imagen de archivo",
++  "PE.Views.Toolbar.mniVideoFromFile": "Este dispositivo...",
++  "PE.Views.Toolbar.mniVideoOnline": "Vídeo de YouTube...",
+   "PE.Views.Toolbar.mniImageFromStorage": "Imagen desde almacenamiento",
+   "PE.Views.Toolbar.mniImageFromUrl": "Imagen desde URL",
+   "PE.Views.Toolbar.mniInsertSSE": "Insertar hoja de cálculo",
+diff --git a/apps/presentationeditor/main/locale/fr.json b/apps/presentationeditor/main/locale/fr.json
+index 283b299a..0ae3bc35 100644
+--- a/apps/presentationeditor/main/locale/fr.json
++++ b/apps/presentationeditor/main/locale/fr.json
+@@ -1799,6 +1799,10 @@
+   "PE.Controllers.Toolbar.textLargeOperator": "Grands opérateurs",
+   "PE.Controllers.Toolbar.textLimitAndLog": "Limites et logarithmes ",
+   "PE.Controllers.Toolbar.textMatrix": "Matrices",
++  "PE.Controllers.Toolbar.textOnlineVideo": "Insérer une vidéo YouTube",
++  "PE.Controllers.Toolbar.textOnlineVideoLink": "Lien vers la vidéo :",
++  "PE.Controllers.Toolbar.textOnlineVideoNote": "La présentation ne contient qu’une image et le lien. La lecture nécessite Internet et transmet des données à YouTube.",
++  "PE.Controllers.Toolbar.textOnlineVideoWrong": "Ce n’est pas un lien vers une vidéo YouTube.",
+   "PE.Controllers.Toolbar.textOperator": "Opérateurs",
+   "PE.Controllers.Toolbar.textRadical": "Radicaux",
+   "PE.Controllers.Toolbar.textScript": "Scripts",
+@@ -2126,6 +2130,16 @@
+   "PE.Controllers.Viewport.textInkTitle": "Annotations manuscrites",
+   "PE.Controllers.Viewport.textKeep": "Conserver",
+   "PE.Controllers.Viewport.textKeepInk": "Voulez-vous conserver vos annotations manuscrites ?",
++  "PE.Controllers.Viewport.textMediaBrowser": "Ouvrir dans le navigateur",
++  "PE.Controllers.Viewport.textMediaFormat": "Impossible de lire ce fichier {0}. Les vidéos MP4 ou WebM et les sons MP3 fonctionnent.",
++  "PE.Controllers.Viewport.textMediaLarge": "Les vidéos, sons et images d’une présentation ne peuvent pas dépasser {0} Mo au total.",
++  "PE.Controllers.Viewport.textMediaMissing": "Le fichier de cette vidéo ou de ce son manque dans la présentation.",
++  "PE.Controllers.Viewport.textMediaMute": "Couper le son",
++  "PE.Controllers.Viewport.textMediaOnline": "Impossible de lire la vidéo en ligne. Vérifiez la connexion Internet ou ouvrez-la dans le navigateur.",
++  "PE.Controllers.Viewport.textMediaPause": "Pause",
++  "PE.Controllers.Viewport.textMediaPlay": "Lire",
++  "PE.Controllers.Viewport.textMediaPosition": "Position dans la vidéo",
++  "PE.Controllers.Viewport.textMediaUnmute": "Rétablir le son",
+   "PE.Views.Animation.str0_5": "0,5 s (très rapide)",
+   "PE.Views.Animation.str1": "1 s (Rapide)",
+   "PE.Views.Animation.str2": "2 s (Moyen)",
+@@ -3323,6 +3337,8 @@
+   "PE.Views.Toolbar.mniCapitalizeWords": "Mettre en majuscule chaque mot",
+   "PE.Views.Toolbar.mniCustomTable": "Inserer un tableau personnalisé",
+   "PE.Views.Toolbar.mniImageFromFile": "Image à partir d'un fichier",
++  "PE.Views.Toolbar.mniVideoFromFile": "Cet appareil...",
++  "PE.Views.Toolbar.mniVideoOnline": "Vidéo YouTube...",
+   "PE.Views.Toolbar.mniImageFromStorage": "Image de stockage",
+   "PE.Views.Toolbar.mniImageFromUrl": "Image à partir d'une URL",
+   "PE.Views.Toolbar.mniInsertSSE": "Insérer la feuille de calcul",

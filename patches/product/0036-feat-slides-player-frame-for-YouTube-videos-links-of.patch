@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 18:21:55 +0000
+Subject: [PATCH] feat(slides): player frame for YouTube videos, links of
+ online videos survive saving
+
+---
+ desktop/embedded-fonts.js             | 51 ++++++++++++++++++++++++++-
+ desktop/main.cjs                      |  3 +-
+ desktop/online-video.cjs              | 40 +++++++++++++++++++++
+ desktop/preload.cjs                   |  1 +
+ desktop/renderer.js                   |  4 ++-
+ desktop/resources.cjs                 |  2 +-
+ tests/desktop/embedded-fonts.test.cjs | 18 ++++++++++
+ tests/desktop/offline-ui.test.cjs     |  2 +-
+ tests/desktop/online-video.test.cjs   | 25 +++++++++++++
+ 9 files changed, 141 insertions(+), 5 deletions(-)
+ create mode 100644 desktop/online-video.cjs
+ create mode 100644 tests/desktop/online-video.test.cjs
+
+diff --git a/desktop/embedded-fonts.js b/desktop/embedded-fonts.js
+index 23a51dc..d4f1a88 100644
+--- a/desktop/embedded-fonts.js
++++ b/desktop/embedded-fonts.js
+@@ -130,6 +130,55 @@ const EOEmbeddedFonts=(()=>{
+   for(const face of faces)win.AscCommon.g_oDocumentUrls.addImageUrl(face.path,face.url);
+   win.AscFonts.g_fontApplication.SetDocumentEmbeddedFonts(faces.map(({name,slot,path})=>({name,slot,path})));
+  }
+- return {read,write,show,kinds};
++ // Video and sound. The converter keeps only the end of the links of online videos and adds a media file that does not
++ // exist: PowerPoint would have to repair such a file. This puts the links back (urls). It also adds what PowerPoint needs
++ // to offer its controls: an entry in the time line of the slide, and the type of the files.
++ const VIDEO='http://schemas.openxmlformats.org/officeDocument/2006/relationships/video',MEDIA='http://schemas.microsoft.com/office/2007/relationships/media';
++ const VIDEOS={mp4:'video/mp4',m4v:'video/mp4',mov:'video/quicktime',webm:'video/webm',mkv:'video/x-matroska',ogv:'video/ogg'};
++ function timed(slide){
++  const old=slide.match(/<p:timing\b[\s\S]*<\/p:timing>/)?.[0]||'';let id=Math.max(1,...[...old.matchAll(/<p:cTn\b[^>]*?\bid="(\d+)"/g)].map(found=>+found[1])),added='';
++  for(const [pic] of slide.matchAll(/<p:pic>[\s\S]*?<\/p:pic>/g)){
++   const kind=/<a:(video|audio)File\b/.exec(pic)?.[1],shape=attribute(pic.match(/<p:cNvPr\b[^>]*>/)?.[0]||'','id');
++   if(!kind||!shape||[...old.matchAll(/<p:cMediaNode\b[\s\S]*?<\/p:cMediaNode>/g)].some(node=>node[0].includes(`spid="${shape}"`)))continue;
++   const end=kind==='audio'?'<p:endCondLst><p:cond evt="onStopAudio" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst>':'';
++   added+=`<p:${kind}><p:cMediaNode vol="80000"><p:cTn id="${++id}" fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>${end}</p:cTn><p:tgtEl><p:spTgt spid="${shape}"/></p:tgtEl></p:cMediaNode></p:${kind}>`;
++  }
++  if(!added)return slide;
++  if(old)return slide.replace(old,()=>old.replace(/<\/p:childTnLst>\s*<\/p:cTn>\s*<\/p:par>\s*<\/p:tnLst>/,close=>added+close));
++  const body=slide.lastIndexOf('</p:cSld>'),extra=slide.indexOf('<p:extLst',body),at=body<0?-1:extra<0?slide.lastIndexOf('</p:sld>'):extra;if(at<0)return slide;
++  return `${slide.slice(0,at)}<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>${added}</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>${slide.slice(at)}`;
++ }
++ async function media(bytes,urls=[]){
++  const list=entries(bytes);if(!list)return bytes;
++  const full=new Map(urls.map(url=>[url.slice(url.lastIndexOf('/')+1),url])),escape=value=>value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
++  let changed=false;const put=async(at,value)=>{changed=true;list[at]=await entry(list[at].name,new TextEncoder().encode(value));};
++  for(const [index,item] of list.entries()){
++   const part=/^(ppt\/(?:slides|slideLayouts|slideMasters)\/)_rels\/([^/]+\.xml)\.rels$/.exec(item.name);if(!part)continue;
++   const old=text(await content(item)),online=new Set();if(!/relationships\/(?:video|audio|media)"/.test(old))continue;
++   const next=old.replace(/<Relationship\s[^>]*>/g,tag=>{
++    const type=attribute(tag,'Type'),target=plain(attribute(tag,'Target')||''),url=full.get(target.replace(/^.*\//,''));
++    if(!url)return tag;
++    if(type===MEDIA)return '';
++    if(type!==VIDEO)return tag;
++    online.add(attribute(tag,'Id'));return `<Relationship Id="${attribute(tag,'Id')}" Type="${VIDEO}" Target="${escape(url)}" TargetMode="External"/>`;
++   });
++   if(next!==old)await put(index,next);
++   const at=list.findIndex(other=>other.name===part[1]+part[2]),slide=at<0?'':text(await content(list[at]));
++   // PowerPoint marks the picture as something to play; the converter does so only for files
++   let marked=slide.replace(/<p:pic>[\s\S]*?<\/p:pic>/g,pic=>{
++    const id=attribute(pic.match(/<a:videoFile\s[^>]*>/)?.[0]||'','r:link');
++    if(!online.has(id)||pic.includes('<a:hlinkClick'))return pic;
++    const mark='<a:hlinkClick r:id="" action="ppaction://media"/>';
++    return pic.replace(/<p:cNvPr\b([^>]*?)(?:\/>|>)/,(tag,rest)=>`<p:cNvPr${rest}>${mark}`+(tag.endsWith('/>')?'</p:cNvPr>':''));
++   });
++   if(part[1]==='ppt/slides/')marked=timed(marked);
++   if(marked!==slide)await put(at,marked);
++  }
++  const types=list.findIndex(item=>item.name===TYPES),old=types<0?'':text(await content(list[types]));
++  const next=old.replace(/<Default\s[^>]*ContentType="video\/unknown"[^>]*>/g,tag=>{const type=VIDEOS[(attribute(tag,'Extension')||'').toLowerCase()];return type?tag.replace('video/unknown',type):tag;});
++  if(next!==old)await put(types,next);
++  return changed?build(list):bytes;
++ }
++ return {read,write,show,kinds,media};
+ })();
+ if(typeof module==='object')module.exports=EOEmbeddedFonts;
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 83f75a3..4de781c 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -999,7 +999,7 @@ async function start() {
+   fonts.configure({cacheDir:path.join(app.getPath('userData'),'font-index'),bundled:assets,bundleIdentity:assetIdentity});
+   const ses=session.fromPartition((captureOptions?'elixiroffice-capture-':'persist:elixiroffice-desktop-')+assetIdentity);
+   ses.protocol.handle(resources.SCHEME,await resources.createHandler(assets,__dirname,resources.createFileFetch({net,session,capture:!!captureOptions,identity:assetIdentity}),mediaFiles));
+-  ses.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*','ftp://*/*','file://*/*']},(_details,callback)=>callback({cancel:true}));
++  require('./online-video.cjs').guard(ses,resources.ORIGIN);
+   // Only HTML fullscreen (slideshow) is granted, and only to our own pages; every other permission stays denied (#140).
+   const ownFullscreen=(permission,url)=>{try{const u=new URL(String(url));return permission==='fullscreen'&&u.protocol+'//'+u.host===resources.ORIGIN;}catch{return false;}};
+   ses.setPermissionCheckHandler((_wc,permission,origin)=>ownFullscreen(permission,origin));
+@@ -1106,6 +1106,7 @@ async function start() {
+     const result=await dialog.showOpenDialog(documentWindow(),{title:t('open'),properties:['openFile'],filters:[{name:t('file'),extensions:files.formats}]});
+     return result.canceled?null:openFile(result.filePaths[0]);
+   }));
++  handle('online-video-picture',id=>captureOptions?null:require('./online-video.cjs').picture(id,(url,options)=>net.fetch(url,options)));
+   handle('media-choose',kind=>operation(async()=>{
+     if(captureOptions)throw Error('Capture mode uses generated documents only');
+     const media={video:{title:'Select video',extensions:['mp4','webm','ogv','mov','mkv']},audio:{title:'Select audio',extensions:['mp3','wav','ogg','m4a','flac']}}[kind];
+diff --git a/desktop/online-video.cjs b/desktop/online-video.cjs
+new file mode 100644
+index 0000000..8df4d4b
+--- /dev/null
++++ b/desktop/online-video.cjs
+@@ -0,0 +1,40 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++// YouTube videos on slides (slide-media.js in web-apps). The editor has no network access; the only exception is the
++// player frame of youtube-nocookie.com, which exists only while somebody plays such a video. It reaches only the hosts
++// the video needs, and never the editor or the bridge of the desktop app.
++const PLAYER='https://www.youtube-nocookie.com',ID=/^[\w-]{11}$/;
++const HOSTS=['youtube-nocookie.com','youtube.com','googlevideo.com','ytimg.com','ggpht.com','gstatic.com','googleapis.com','google.com'];
++// YouTube asks programs to name themselves with their app id in this form.
++const REFERER='https://net.wi7.marmotaoffice/';
++function parse(value){try{return new URL(value);}catch{return null;}}
++function isPlayer(value){const url=parse(value);return !!url&&url.origin===PLAYER&&url.pathname.startsWith('/embed/')&&ID.test(url.pathname.slice(7));}
++function allowed(details,own){
++ const url=parse(details.url);if(!url||url.protocol!=='https:'||url.port||url.username)return false;
++ const frame=details.frame;if(!frame)return false;
++ if(details.resourceType==='subFrame'&&isPlayer(details.url)){const parent=frame.parent;return !!parent&&parent.url.startsWith(own+'/');}
++ if(details.resourceType==='mainFrame'||!HOSTS.some(host=>url.hostname===host||url.hostname.endsWith('.'+host)))return false;
++ for(let at=frame;at;at=at.parent)if(isPlayer(at.url))return true;
++ return false;
++}
++function guard(ses,own){
++ ses.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*','ftp://*/*','file://*/*']},(details,callback)=>{
++  let ok=false;try{ok=allowed(details,own);}catch{}
++  callback({cancel:!ok});
++ });
++ ses.webRequest.onBeforeSendHeaders({urls:[PLAYER+'/embed/*']},(details,callback)=>callback({requestHeaders:{...details.requestHeaders,Referer:REFERER}}));
++}
++// The preview picture, fetched once when a video is inserted.
++async function picture(id,fetch){
++ if(typeof id!=='string'||!ID.test(id))throw Error('Unknown video');
++ for(const name of ['maxresdefault','hqdefault']){
++  try{
++   const result=await fetch(`https://i.ytimg.com/vi/${id}/${name}.jpg`,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(6000)});
++   if(!result.ok||!/^image\//.test(result.headers.get('content-type')||''))continue;
++   const bytes=new Uint8Array(await result.arrayBuffer());
++   if(bytes.length&&bytes.length<8*1024*1024)return bytes;
++  }catch{}
++ }
++ return null;
++}
++module.exports={PLAYER,allowed,guard,picture};
+diff --git a/desktop/preload.cjs b/desktop/preload.cjs
+index dd2aab1..0ce562d 100644
+--- a/desktop/preload.cjs
++++ b/desktop/preload.cjs
+@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('eoDesktop', Object.freeze({
+   initial: () => ipcRenderer.invoke('eo:initial'),
+   choose: () => ipcRenderer.invoke('eo:open'),
+   mediaChoose: kind => ipcRenderer.invoke('eo:media-choose', kind),
++  onlineVideoPicture: id => ipcRenderer.invoke('eo:online-video-picture', id),
+   mediaUrl: token => ipcRenderer.invoke('eo:media-url', token),
+   mailMergeRecipients: token => ipcRenderer.invoke('eo:mail-merge-recipients', token),
+   recent: id => ipcRenderer.invoke('eo:recent', id),
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 0c61e0d..a32a2ac 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -432,7 +432,9 @@ async function nativeWrite(run,scope,id) {
+ }
+ let embeddedFonts=[];
+ async function withEmbeddedFonts(bytes){
+- try{return await EOEmbeddedFonts.write(bytes,embeddedFonts);}catch(error){console.warn('Embedded fonts',error?.message);return bytes;}
++ try{bytes=await EOEmbeddedFonts.write(bytes,embeddedFonts);}catch(error){console.warn('Embedded fonts',error?.message);}
++ try{bytes=await EOEmbeddedFonts.media(bytes,window.EOLocalSession?.win.slideMedia?.links());}catch(error){console.warn('Media',error?.message);}
++ return bytes;
+ }
+ async function exportOutput(bytes,target,options={},stats,protection){
+  if(target==='pptx')bytes=await withEmbeddedFonts(bytes);
+diff --git a/desktop/resources.cjs b/desktop/resources.cjs
+index 58fe541..31ee4ee 100644
+--- a/desktop/resources.cjs
++++ b/desktop/resources.cjs
+@@ -6,7 +6,7 @@ const SCHEME='eoapp',HOST='desktop.elixiroffice.invalid',ORIGIN=SCHEME+'://'+HOS
+ const MIME={'.html':'text/html','.htm':'text/html','.js':'application/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.gif':'image/gif','.bmp':'image/bmp','.webp':'image/webp','.mp4':'video/mp4','.webm':'video/webm','.mp3':'audio/mpeg','.ogg':'audio/ogg','.wav':'audio/wav','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf','.otf':'font/otf'};
+ function policy(editor){
+  const scripts=editor?"'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'":"'self'";
+- return ["default-src 'none'",'script-src '+scripts,"style-src 'self' 'unsafe-inline'","img-src 'self' blob: data:","font-src 'self' blob: data:","connect-src 'self' blob: data:","worker-src 'self' blob:","frame-src 'self'","media-src 'self' blob: data:","object-src 'none'","base-uri 'none'","form-action 'none'"].join('; ');
++ return ["default-src 'none'",'script-src '+scripts,"style-src 'self' 'unsafe-inline'","img-src 'self' blob: data:","font-src 'self' blob: data:","connect-src 'self' blob: data:","worker-src 'self' blob:","frame-src 'self'"+(editor?' '+require('./online-video.cjs').PLAYER:''),"media-src 'self' blob: data:","object-src 'none'","base-uri 'none'","form-action 'none'"].join('; ');
+ }
+ function resolve(url,assets,shell){
+  let relative;try{relative=decodeURIComponent(url.pathname)}catch{return {status:400}}
+diff --git a/tests/desktop/embedded-fonts.test.cjs b/tests/desktop/embedded-fonts.test.cjs
+index ec3a78c..c91a454 100644
+--- a/tests/desktop/embedded-fonts.test.cjs
++++ b/tests/desktop/embedded-fonts.test.cjs
+@@ -35,3 +35,21 @@ test('only fonts the editor can use are handed over',()=>{
+  Fonts.show(win,[{name:'A',faces:[{slot:0,data:encode('eot')},{slot:1,data:encode('bad')}]}],data=>{if(data.length===3&&data[0]===98)throw Error('no');return ttf;});
+  const expected=[['embedded-font-0.ttf','blob:x'],[{name:'A',slot:0,path:'embedded-font-0.ttf'}]];assert.deepEqual(given,expected);
+ });
++test('links of online videos survive the converter, and PowerPoint finds every video in the time line',async()=>{
++ const video='http://schemas.openxmlformats.org/officeDocument/2006/relationships/video',media='http://schemas.microsoft.com/office/2007/relationships/media';
++ const url='https://www.youtube.com/embed/aqz-KE-bpKQ?start=65&feature=oembed',end='aqz-KE-bpKQ?start=65&amp;feature=oembed';
++ const name='ppt/slides/slide1.xml',rels='ppt/slides/_rels/slide1.xml.rels';
++ const pic=(id,name)=>`<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"/><p:nvPr><a:videoFile r:link="rId${id}"/></p:nvPr></p:nvPicPr></p:pic>`;
++ const own=`<Relationship Id="rId3" Type="${video}" Target="../media/v.mp4"/><Relationship Id="rId4" Type="${media}" Target="../media/v.mp4"/>`;
++ const types='<Types><Default Extension="mp4" ContentType="video/unknown"/></Types>',file=zip({'[Content_Types].xml':types,[name]:`<p:sld><p:cSld>${pic(2,'a')}${pic(3,'b')}</p:cSld></p:sld>`,[rels]:`<Relationships><Relationship Id="rId2" Type="${video}" Target="${end}" TargetMode="External"/><Relationship Id="rId5" Type="${media}" Target="../media/${end}"/>${own}</Relationships>`});
++ const saved=Buffer.from(await Fonts.media(file,[url]));
++ const again=await Fonts.media(new Uint8Array(saved),[url]);
++ const zlib=require('node:zlib'),read=wanted=>{for(let at=0;saved.readUInt32LE(at)===0x04034b50;){const packed=saved.readUInt16LE(at+8),size=saved.readUInt32LE(at+18),n=saved.readUInt16LE(at+26),from=at+30+n+saved.readUInt16LE(at+28),found=saved.toString('utf8',at+30,at+30+n)===wanted,data=saved.subarray(from,from+size);if(found)return String(packed?zlib.inflateRawSync(data):data);at=from+size;}};
++ assert.equal(read(rels),`<Relationships><Relationship Id="rId2" Type="${video}" Target="${url.replace('&','&amp;')}" TargetMode="External"/>${own}</Relationships>`);
++ assert.equal(read(name).match(/ppaction:\/\/media/g).length,1);assert.match(read(name),/name="a"><a:hlinkClick r:id="" action="ppaction:\/\/media"\/><\/p:cNvPr>/);
++ assert.deepEqual(Buffer.from(again),saved);
++ assert.match(read('[Content_Types].xml'),/Extension="mp4" ContentType="video\/mp4"/);
++ assert.deepEqual([...read(name).matchAll(/<p:cTn id="(\d)"/g)].map(m=>m[1]),['1','2','3']);assert.deepEqual([...read(name).matchAll(/spid="(\d)"/g)].map(m=>m[1]),['2','3']);
++ assert.match(read(name),/<\/p:timing><\/p:sld>$/);
++ const plain=zip({'[Content_Types].xml':'<Types/>',[name]:'<p:sld/>',[rels]:'<Relationships/>'});assert.equal(await Fonts.media(plain,[url]),plain);
++});
+diff --git a/tests/desktop/offline-ui.test.cjs b/tests/desktop/offline-ui.test.cjs
+index 2d06b71..902bba2 100644
+--- a/tests/desktop/offline-ui.test.cjs
++++ b/tests/desktop/offline-ui.test.cjs
+@@ -9,7 +9,7 @@ test('no menu offers a help',()=>{
+  }
+ });
+ test('media policy accepts only bundled/blob/data media and keeps external connections blocked',()=>{
+- const csp=policy(true);assert(csp.includes("media-src 'self' blob: data:"));assert(csp.includes("connect-src 'self' blob: data:"));assert(!/https?:/.test(csp));assert(csp.includes("object-src 'none'"));
++ const csp=policy(true);assert(csp.includes("media-src 'self' blob: data:"));assert(csp.includes("connect-src 'self' blob: data:"));assert.deepEqual(csp.match(/https?:[^;]*/g),['https://www.youtube-nocookie.com']);assert(!/https?:/.test(policy(false)));assert(csp.includes("object-src 'none'"));
+ });
+ test('new desktop author and AI consent labels cover every supported locale',()=>{
+  const labels=JSON.parse(fs.readFileSync(path.join(__dirname,'../../tools/desktop/i18n-extra.json'),'utf8'));
+diff --git a/tests/desktop/online-video.test.cjs b/tests/desktop/online-video.test.cjs
+new file mode 100644
+index 0000000..a27c21d
+--- /dev/null
++++ b/tests/desktop/online-video.test.cjs
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),{PLAYER,allowed,picture}=require('../../desktop/online-video.cjs');
++const OWN='eoapp://desktop.elixiroffice.invalid',embed=PLAYER+'/embed/aqz-KE-bpKQ?autoplay=1',editor={url:OWN+'/editor.html',parent:null};
++const player={url:embed,parent:editor},inner={url:'about:blank',parent:player};
++const ask=(url,frame,resourceType='script')=>allowed({url,frame,resourceType},OWN);
++test('the editor itself reaches nothing but the player frame',()=>{
++ assert.equal(ask(embed,{url:'',parent:editor},'subFrame'),true);
++ for(const url of ['https://www.youtube.com/embed/aqz-KE-bpKQ',PLAYER+'/watch?v=aqz-KE-bpKQ',PLAYER+'/embed/../x','https://example.com/'])assert.equal(ask(url,{url:'',parent:editor},'subFrame'),false,url);
++ for(const url of [embed,'https://i.ytimg.com/vi/x.jpg','https://www.google.com/','http://localhost/','file:///etc/passwd'])for(const type of ['script','xhr','image','mainFrame'])assert.equal(ask(url,editor,type),false,url);
++ assert.equal(allowed({url:embed,resourceType:'subFrame'},OWN),false);
++});
++test('the player reaches only the hosts of the video',()=>{
++ for(const url of [PLAYER+'/s/player.js','https://rr5---sn-x.googlevideo.com/videoplayback','https://i.ytimg.com/a.webp'])for(const frame of [player,inner])assert.equal(ask(url,frame),true,url);
++ for(const url of ['http://i.ytimg.com/a','https://i.ytimg.com:8443/a','https://evilytimg.com/a','https://ytimg.com.example.com/a','https://ad.doubleclick.net/x','https://example.com/'])assert.equal(ask(url,player),false,url);
++ assert.equal(ask(PLAYER+'/x',player,'mainFrame'),false);
++ assert.equal(ask(embed,{url:'',parent:{url:'https://example.com/',parent:null}},'subFrame'),false);
++});
++test('preview pictures come only for real video ids',async()=>{
++ await assert.rejects(picture('../../secret',()=>assert.fail()));
++ const answer=(ok,type)=>({ok,headers:new Headers({'content-type':type}),arrayBuffer:async()=>new Uint8Array([1,2]).buffer}),asked=[];
++ assert.deepEqual(await picture('aqz-KE-bpKQ',async url=>{asked.push(url);return answer(asked.length>1,'image/jpeg');}),new Uint8Array([1,2]));
++ assert.deepEqual(asked.map(url=>url.split('/').pop()),['maxresdefault.jpg','hqdefault.jpg']);
++ assert.equal(await picture('aqz-KE-bpKQ',async()=>answer(true,'text/html')),null);
++});
