@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 20:52:02 +0000
+Subject: [PATCH] fix(ribbon): Esc in a box of the ribbon takes back what was
+ typed
+
+---
+ apps/common/main/lib/controller/ElixirKeyTips.js | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/apps/common/main/lib/controller/ElixirKeyTips.js b/apps/common/main/lib/controller/ElixirKeyTips.js
+index c3969f5e..68b9daa2 100644
+--- a/apps/common/main/lib/controller/ElixirKeyTips.js
++++ b/apps/common/main/lib/controller/ElixirKeyTips.js
+@@ -125,6 +125,11 @@ define([
+             var stop = function() { e.preventDefault(); e.stopPropagation(); };
+             var isInput = active.tagName === 'INPUT';
+ 
++            if (e.keyCode === K.ESC && isInput) {
++                // the box itself takes back what was typed and closes its list; then the document goes on
++                _.delay(function() { api.asc_enableKeyEvents(true); Common.NotificationCenter.trigger('edit:complete'); }, 30);
++                return;
++            }
+             if (e.keyCode === K.ESC) {
+                 stop();
+                 if (tabIndex < 0) me.focusEl($('#toolbar .ribtab.active > a'));

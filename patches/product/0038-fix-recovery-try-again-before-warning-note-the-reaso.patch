@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 20:48:10 +0000
+Subject: [PATCH] fix(recovery): try again before warning, note the reason,
+ take the warning away after the next copy
+
+---
+ desktop/main.cjs                        |  2 +-
+ desktop/preload.cjs                     |  2 +-
+ desktop/renderer.js                     | 20 +++++++++++++-------
+ desktop/safety-log.cjs                  |  2 +-
+ tests/desktop/recovery-failure.test.cjs | 17 +++++++++++++++++
+ 5 files changed, 33 insertions(+), 10 deletions(-)
+ create mode 100644 tests/desktop/recovery-failure.test.cjs
+
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 042c977..8f9442e 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -1330,7 +1330,7 @@ async function start() {
+     const saved=await withDestination(result.filePath,{copy:true},()=>files.atomic(result.filePath,bytes,selected?(selected.state||{absent:true}):undefined,writeOptions));
+     return {artifactId:documentState().artifacts.register(saved,documentState().current.token),name:path.basename(saved.target),bytes:saved.bytes,format,durabilityUnconfirmed:saved.durabilityUnconfirmed===true,backupName:saved.backupName||null};
+   })));
+-  handle('recovery-failure',()=>safety.log('recovery-failure').then(()=>true));
++  handle('recovery-failure',async stage=>{await safety.log('recovery-failure');await safety.log('recovery-failure-'+stage);return true;});
+   handle('release-state',()=>captureOptions?null:updateController.decorate(releaseNotice.notice()));
+   handle('release-options',()=>updateController.options());
+   handle('release-settings',async value=>{
+diff --git a/desktop/preload.cjs b/desktop/preload.cjs
+index 0ce562d..3f94d95 100644
+--- a/desktop/preload.cjs
++++ b/desktop/preload.cjs
+@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('eoDesktop', Object.freeze({
+   closeCancelled: attemptId => ipcRenderer.invoke('eo:close-cancelled', attemptId),
+   captureLocale: language => ipcRenderer.invoke('eo:capture-locale', language),
+   passwordLock: token => ipcRenderer.invoke('eo:password-lock', token),
+-  recoveryFailure: () => ipcRenderer.invoke('eo:recovery-failure'),
++  recoveryFailure: stage => ipcRenderer.invoke('eo:recovery-failure',stage),
+   recoveryOptions: () => ipcRenderer.invoke('eo:recovery-options'),
+   windowOptions: () => ipcRenderer.invoke('eo:window-options'),
+   windowSettings: value => ipcRenderer.invoke('eo:window-settings', value),
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index a32a2ac..a3c5c07 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -31,7 +31,7 @@ function blockDuringClose(event){if(closeCheck||info?.capture){event.preventDefa
+ for(const name of ['keydown','beforeinput','click','drop'])document.addEventListener(name,blockDuringClose,true);
+ let fontRefreshRequested=false,fontRefreshRunning=false,fontRefreshNotify=false;
+ let compactChrome,compactMode=false,showQuickAccess=true;
+-let info,operationBusy=false,backstage,recoveryBusy=false,pdfCompatibility,recoveryNotified=false,feedback,lastOperation,statusOperation;
++let info,operationBusy=false,backstage,recoveryBusy=false,pdfCompatibility,recoveryNotified=false,recoveryFailures=0,feedback,lastOperation,statusOperation;
+ const t=key=>info?.strings[key]||({recoveryFailed:'AutoRecover could not keep a recovery copy. Save your document manually.',pdfRecoveryOff:'AutoRecover is not available for PDF files. Save manually; these settings apply to Office files.'})[key]||key;
+ $('message').querySelector('.eo-message-close').addEventListener('click',()=>{$('message').hidden=true;messageHeight();});
+ const status=(text,operationId)=>{statusOperation=operationId||null;const recovery=controller?.isRecoveryLocked?.()?'AutoRecover is disabled for this session because password protection was used':'';const message=[...new Set([text,recovery,frame?.EOComputerFontWarning].filter(Boolean))].join(' — ');const bar=$('message');if(!message){bar.hidden=true;delete bar.dataset.text;messageHeight();return}if(bar.dataset.text===message)return;bar.dataset.text=message;bar.querySelector('.eo-message-text').textContent=message;bar.hidden=false;messageHeight();};
+@@ -258,7 +258,7 @@ async function warmEditor() {
+ }
+ async function open(selected) {
+   if(!selected||opening)return;
+-  opening=true;recoveryNotified=false;buttons(true);window.EOLocalFailure=null;window.EOLocalSession=null;abort=new AbortController();
++  opening=true;recoveryNotified=false;recoveryFailures=0;buttons(true);window.EOLocalFailure=null;window.EOLocalSession=null;abort=new AbortController();
+   let preparedWorker;
+   const cancelPreparation=()=>{preparedWorker?.terminate();preparedWorker=null};
+   abort.signal.addEventListener('abort',cancelPreparation,{once:true});
+@@ -624,22 +624,28 @@ async function recoveryDigest(snap){
+ }
+ async function recoveryCopy(){
+  if(!controller||file?.format==='pdf'||opening||operationBusy||choosingSaveAs||recoveryBusy||closeCheck||info.capture||controller.isRecoveryLocked?.()||!controller.isModified())return;
+- recoveryBusy=true;const selected=file,local=controller,editorWindow=frame,version=file.recoveryVersion||0;
++ let stage='snapshot';recoveryBusy=true;const selected=file,local=controller,editorWindow=frame,version=file.recoveryVersion||0;
+  try{
+   const mark=historyMark(editorWindow);
+   if(recoveryUnchanged(lastRecovery,selected.token,version,mark,Date.now()))return;
+   const snap=await local.snapshot();
+   const digest=await recoveryDigest(snap);
+   if(lastRecovery&&lastRecovery.token===selected.token&&lastRecovery.version===version&&lastRecovery.digest===digest){lastRecovery.mark=mark;return;}
+-  const result=selected.format==='pdf'?snap.bytes:await editorWindow.EOWasmConvert.convert(snap.bytes,snap.format,selected.format,{resources:snap.resources});
+-  if(controller===local&&file===selected){await eoDesktop.recoverySave(selected.token,version,result);lastRecovery={token:selected.token,version,digest,mark,at:Date.now()};}
+- }catch(error){await eoDesktop.recoveryFailure().catch(()=>{});if(!recoveryNotified){recoveryNotified=true;status(t('recoveryFailed'));}}finally{recoveryBusy=false}
++  stage='convert';const result=selected.format==='pdf'?snap.bytes:await editorWindow.EOWasmConvert.convert(snap.bytes,snap.format,selected.format,{resources:snap.resources});
++  stage='write';if(controller===local&&file===selected){await eoDesktop.recoverySave(selected.token,version,result);lastRecovery={token:selected.token,version,digest,mark,at:Date.now()};}
++  recoveryFailures=0;if(recoveryNotified){recoveryNotified=false;if($('message').dataset.text?.startsWith(t('recoveryFailed')))status('');}
++ }catch(error){
++  // A virus scanner or another file operation may be in the way for a moment: only a second failure in a row is worth a message.
++  await eoDesktop.recoveryFailure(/storage is full/.test(error?.message)?'full':/file operation is running/.test(error?.message)?'busy':stage).catch(()=>{});
++  if(controller!==local||file!==selected)return;
++  if(++recoveryFailures>1&&!recoveryNotified){recoveryNotified=true;status(t('recoveryFailed'));}
++ }finally{recoveryBusy=false}
+ }
+ function scheduleRecovery(){
+  let timer;
+  const schedule=async()=>{
+   const options=await eoDesktop.recoveryOptions();
+-  timer=setTimeout(async()=>{if(options.enabled)await recoveryCopy();await schedule()},options.seconds*1000);
++  timer=setTimeout(async()=>{if(options.enabled)await recoveryCopy();await schedule()},recoveryFailures===1?10000:options.seconds*1000);
+  };
+  schedule().catch(fail);
+  window.addEventListener('unload',()=>clearTimeout(timer),{once:true});
+diff --git a/desktop/safety-log.cjs b/desktop/safety-log.cjs
+index 8f082ed..a9b2cf9 100644
+--- a/desktop/safety-log.cjs
++++ b/desktop/safety-log.cjs
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 'use strict';
+ const fs=require('node:fs/promises'),path=require('node:path'),flags=require('node:fs').constants;
+-const reasons=new Set(['update-install-acknowledged','update-lease-release-failure','update-refused-not-packaged','update-refused-unsupported-platform','update-refused-unsupported-arch','update-refused-appimage-env-missing','update-refused-appimage-path-mismatch','update-refused-appimage-not-writable','update-refused-appimage-parent-not-owned','update-refused-nsis-not-registered','update-refused-nsis-folder-mismatch','update-refused-folder-not-writable','update-refused-policy-disabled','update-refused-candidate','update-refused-cache-lock','update-refused-cache-begin','update-refused-download','update-refused-verify','update-refused-library','update-refused-handoff','update-refused-spawn','update-refused-unknown','tab-notification-failure','jump-list-failure','window-close-failure','tab-action-failure','warm-editor-failure','print-cleanup-failure','EOPRINT_READY_FALLBACK','EOPRINT_OFFSCREEN_RETRY','EOPRINT_RENDERER','EOPRINT_VIEWER','EOPRINT_READY_TIMEOUT','EOPRINT_CALLBACK_TIMEOUT','EOPRINT_CLEANUP','EOPRINT_CACHE','EOPRINT_INPUT','EOPRINT_JOB','EOPRINT_FAILED','console-error','console-warn','recovery-failure','stdio-failure','uncaught-exception','unhandled-rejection','fatal-dialog-failure','capture-cleanup-failure','startup-failure','appimage-backup-cleanup-failure','file-error','font-error','font-consent-error','font-list-error','font-read-error','EPERM','EACCES','EBUSY','ENOENT','ENAMETOOLONG','ENOSPC','EROFS','ENODATA','ENXIO','EAGAIN','ENOTCONN','ETIMEDOUT','EHOSTUNREACH','ENOTSUP','EREMOTEIO','EISDIR','EEXIST','EIO','ENOTDIR','EINVAL','ELOOP','EMFILE','ENFILE','UNKNOWN']);
++const reasons=new Set(['update-install-acknowledged','update-lease-release-failure','update-refused-not-packaged','update-refused-unsupported-platform','update-refused-unsupported-arch','update-refused-appimage-env-missing','update-refused-appimage-path-mismatch','update-refused-appimage-not-writable','update-refused-appimage-parent-not-owned','update-refused-nsis-not-registered','update-refused-nsis-folder-mismatch','update-refused-folder-not-writable','update-refused-policy-disabled','update-refused-candidate','update-refused-cache-lock','update-refused-cache-begin','update-refused-download','update-refused-verify','update-refused-library','update-refused-handoff','update-refused-spawn','update-refused-unknown','tab-notification-failure','jump-list-failure','window-close-failure','tab-action-failure','warm-editor-failure','print-cleanup-failure','EOPRINT_READY_FALLBACK','EOPRINT_OFFSCREEN_RETRY','EOPRINT_RENDERER','EOPRINT_VIEWER','EOPRINT_READY_TIMEOUT','EOPRINT_CALLBACK_TIMEOUT','EOPRINT_CLEANUP','EOPRINT_CACHE','EOPRINT_INPUT','EOPRINT_JOB','EOPRINT_FAILED','console-error','console-warn','recovery-failure','recovery-failure-snapshot','recovery-failure-convert','recovery-failure-write','recovery-failure-full','recovery-failure-busy','stdio-failure','uncaught-exception','unhandled-rejection','fatal-dialog-failure','capture-cleanup-failure','startup-failure','appimage-backup-cleanup-failure','file-error','font-error','font-consent-error','font-list-error','font-read-error','EPERM','EACCES','EBUSY','ENOENT','ENAMETOOLONG','ENOSPC','EROFS','ENODATA','ENXIO','EAGAIN','ENOTCONN','ETIMEDOUT','EHOSTUNREACH','ENOTSUP','EREMOTEIO','EISDIR','EEXIST','EIO','ENOTDIR','EINVAL','ELOOP','EMFILE','ENFILE','UNKNOWN']);
+ const pipeErrors=new Set(['EPIPE','ERR_STREAM_DESTROYED']);
+ function create(profile){
+  let tail=Promise.resolve(),failed=false;
+diff --git a/tests/desktop/recovery-failure.test.cjs b/tests/desktop/recovery-failure.test.cjs
+new file mode 100644
+index 0000000..eed3a77
+--- /dev/null
++++ b/tests/desktop/recovery-failure.test.cjs
+@@ -0,0 +1,17 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++// One failed recovery copy is tried again without a word; the second one in a row shows the message, a later copy takes it away.
++const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
++const source=fs.readFileSync(path.join(__dirname,'../../desktop/renderer.js'),'utf8'),take=(from,to)=>{const at=source.indexOf(from);assert.ok(at>=0,from);return source.slice(at,source.indexOf(to,at));};
++test('the message appears with the second failure in a row and leaves with the next copy',async()=>{
++ const shown=[],stages=[],message={dataset:{}};let fail=null,n=0;
++ const context={crypto:globalThis.crypto,TextEncoder,Uint8Array,ArrayBuffer,DataView,Date,t:key=>key,$:()=>message,status:text=>{message.dataset.text=text;shown.push(text);},
++  eoDesktop:{recoveryFailure:async stage=>{stages.push(stage);},recoverySave:async()=>{if(fail)throw Error(fail);}},
++  frame:{EOWasmConvert:{convert:async()=>new Uint8Array([1])}}};
++ vm.runInNewContext(`let controller={snapshot:async()=>({format:'pptt',bytes:new Uint8Array([next()])}),isModified:()=>true},file={token:'a',format:'pptx'},opening=false,operationBusy=false,choosingSaveAs=false,recoveryBusy=false,closeCheck=false,info={},recoveryNotified=false,recoveryFailures=0;`+take('let lastRecovery=null;','function scheduleRecovery')+';run=recoveryCopy;',Object.assign(context,{next:()=>++n}));
++ fail='EPERM';await context.run();assert.deepEqual([shown.length,stages.at(-1)],[0,'write']);
++ fail='Recovery storage is full; remove older recovery copies first';await context.run();assert.deepEqual([shown.join(),stages.at(-1)],['recoveryFailed','full']);
++ await context.run();assert.equal(shown.length,1);
++ fail=null;await context.run();assert.equal(shown.at(-1),'');
++ fail='EPERM';await context.run();assert.equal(shown.length,2);
++});

@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 20:48:10 +0000
+Subject: [PATCH] fix(fonts): an emptied font box keeps the font, no helper
+ fonts in the list
+
+---
+ apps/common/main/lib/component/ComboBoxFonts.js | 9 +++++++++
+ apps/common/main/lib/controller/Fonts.js        | 2 ++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/apps/common/main/lib/component/ComboBoxFonts.js b/apps/common/main/lib/component/ComboBoxFonts.js
+index f0ecc7a6..067b30cb 100644
+--- a/apps/common/main/lib/component/ComboBoxFonts.js
++++ b/apps/common/main/lib/component/ComboBoxFonts.js
+@@ -503,6 +503,15 @@ define([
+                     return;
+                 }
+ 
++                // an emptied box is no font without a name: the font stays as it was
++                if (!val.trim()) {
++                    this._replacement = null;
++                    this.setRawValue(this.lastValue);
++                    this.closeMenu();
++                    this.trigger('combo:blur', this, e);
++                    return;
++                }
++
+                 if (this._replacement && this._replacement.typed === val && this.lastValue !== val)
+                     val = this._replacement.name;
+                 this._replacement = null;
+diff --git a/apps/common/main/lib/controller/Fonts.js b/apps/common/main/lib/controller/Fonts.js
+index 93110dd2..9198bb28 100644
+--- a/apps/common/main/lib/controller/Fonts.js
++++ b/apps/common/main/lib/controller/Fonts.js
+@@ -111,6 +111,8 @@ define([
+         function onApiLoadFonts(fonts, select) {
+             var fontsArray = [];
+             _.each(fonts, function(font){
++                // helpers for single characters that no other font has, nothing to write with
++                if (/^Elixir (Fallback|Symbols)/.test(font.asc_getFontName())) return;
+                 var fontId = font.asc_getFontId();
+                 fontsArray.push({
+                     id          :_.isEmpty(fontId) ? Common.UI.getId() : fontId,
