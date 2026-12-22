@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:24:17 +0000
+Subject: [PATCH] feat(ui): tall Styles and New Comment buttons in the mini
+ toolbar
+
+---
+ .../elixiroffice/assets/less/overrides/interact.less   | 10 +++++-----
+ desktop/tabs.js                                        |  2 +-
+ 2 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
+index a98dbec..1529b18 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
+@@ -106,13 +106,13 @@
+     #mini-styles .btn-toolbar .caption { margin: 0 4px; }
+     // above a table (right click in a cell): Word's layout, tall Insert / Delete / New comment on the right
+     .mini-body { display: flex; align-items: center; }
+-    .mini-side { display: none; align-items: center; gap: 2px; margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--elixir-mini-border); }
+-    .mini-slot.mini-tbl { display: none; }
++    .mini-side { display: flex; align-items: center; gap: 2px; margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--elixir-mini-border); }
++    .mini-slot.mini-tbl, #mini-styles, #mini-insert, #mini-delete { display: none; }
++    .mini-side .btn-toolbar.x-huge { height: 56px; min-width: 48px; padding: 2px 4px; }
+     &.mini-table {
+-        .mini-side { display: flex; }
+         .mini-slot.mini-tbl { display: inline-flex; }
+-        #mini-comment { display: none; }
+-        .mini-side .btn-toolbar.x-huge { height: 56px; min-width: 48px; padding: 2px 4px; }
++        #mini-styles, #mini-insert, #mini-delete { display: inline-flex; }
++        #mini-bigstyles { display: none; }
+     }
+ }
+ 
+diff --git a/desktop/tabs.js b/desktop/tabs.js
+index 665ac5d..23251b2 100644
+--- a/desktop/tabs.js
++++ b/desktop/tabs.js
+@@ -3,7 +3,7 @@
+ (()=>{
+  const home=document.querySelector('#home-tab');
+  const list=document.querySelector('#tabs'),add=document.querySelector('#new-tab'),move=document.querySelector('#move-tab'),error=document.querySelector('#tab-error'),errorText=document.querySelector('#tab-error-text'),dismiss=document.querySelector('#tab-error-dismiss');
+- if(/Linux/.test(navigator.userAgent))document.documentElement.dataset.platform='linux';
++ if(/Linux/.test(globalThis.navigator?.userAgent))document.documentElement.dataset.platform='linux';
+  const quick=document.querySelector('#quick-access'),single=document.querySelector('#single-title'),search=document.querySelector('#command-search');
+  // Existing Fluent UI System Icons (Microsoft, MIT); see tools/fluent-icons/LICENSE.
+  const glyphs={"save":{"viewBox":"0 0 24 24","paths":["M3 5.75A2.75 2.75 0 0 1 5.75 3h9.96c.87 0 1.7.34 2.3.95L20.05 6c.6.6.95 1.43.95 2.3v9.96A2.75 2.75 0 0 1 18.25 21H5.75A2.75 2.75 0 0 1 3 18.25zM5.75 4.5c-.69 0-1.25.56-1.25 1.25v12.5c0 .69.56 1.25 1.25 1.25H6v-5.25C6 13.01 7 12 8.25 12h7.5c1.24 0 2.25 1 2.25 2.25v5.25h.25c.69 0 1.25-.56 1.25-1.25V8.29c0-.47-.18-.91-.51-1.24L16.95 5q-.4-.4-.95-.49v2.73c0 1.24-1 2.25-2.25 2.25h-4.5C8.01 9.5 7 8.5 7 7.25V4.5zm10.75 15v-5.25a.75.75 0 0 0-.75-.75h-7.5a.75.75 0 0 0-.75.75v5.25zm-8-15v2.75c0 .41.34.75.75.75h4.5c.41 0 .75-.34.75-.75V4.5z"]},"undo":{"viewBox":"-2 -2 24 24","paths":["M5 2.5a.5.5 0 0 0-1 0v4.9c0 .33.27.6.6.6h4.9a.5.5 0 0 0 0-1H5.9l3.48-3.02a4 4 0 0 1 5.25 6.04l-8.17 7.1a.5.5 0 0 0 .65.76l8.17-7.1a5 5 0 0 0-6.56-7.55L5 6.46z"]},"redo":{"viewBox":"-2 -2 24 24","paths":["M15 2.5a.5.5 0 0 1 1 0v4.9a.6.6 0 0 1-.6.6h-4.9a.5.5 0 0 1 0-1h3.6l-3.48-3.02a4 4 0 1 0-5.24 6.04l8.17 7.1a.5.5 0 1 1-.66.76l-8.17-7.1a5 5 0 1 1 6.56-7.55L15 6.46z"]}};

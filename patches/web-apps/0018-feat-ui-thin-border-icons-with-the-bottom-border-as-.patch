@@ -1,0 +1,193 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:24:17 +0000
+Subject: [PATCH] feat(ui): thin border icons with the bottom border as
+ default, mini toolbar laid out like Word's
+
+---
+ apps/common/main/resources/less/buttons.less  |  2 +-
+ .../main/app/controller/MiniToolbar.js        | 15 +++++++-------
+ .../main/app/view/MiniToolbar.js              | 20 ++++++++++---------
+ apps/documenteditor/main/app/view/Toolbar.js  |  6 +++---
+ .../main/app/view/Toolbar.js                  | 12 +++++------
+ 5 files changed, 29 insertions(+), 26 deletions(-)
+
+diff --git a/apps/common/main/resources/less/buttons.less b/apps/common/main/resources/less/buttons.less
+index d6027494..a35e520b 100644
+--- a/apps/common/main/resources/less/buttons.less
++++ b/apps/common/main/resources/less/buttons.less
+@@ -561,7 +561,7 @@
+         pointer-events: none;
+         position: absolute;
+         left: 3px;
+-        bottom: 1px;
++        bottom: 2px;
+         width: calc(@x-small-btn-size-ie - 2*3px);
+         width: calc(@x-small-btn-size - 2*3px);
+         height: 3px;
+diff --git a/apps/documenteditor/main/app/controller/MiniToolbar.js b/apps/documenteditor/main/app/controller/MiniToolbar.js
+index 2ac3d43a..a27a3fab 100644
+--- a/apps/documenteditor/main/app/controller/MiniToolbar.js
++++ b/apps/documenteditor/main/app/controller/MiniToolbar.js
+@@ -97,7 +97,7 @@ define([
+         },
+ 
+         isOwnMenu: function(el) {
+-            var vw = this.view, menus = [vw.btnStyles.menu, vw.btnHighlight.menu, vw.btnFontColor.menu,
++            var vw = this.view, menus = [vw.btnStyles.menu, vw.btnBigStyles.menu, vw.btnHighlight.menu, vw.btnFontColor.menu,
+                 vw.cmbFontName, vw.cmbFontSize, vw.btnBorders.menu, vw.btnShading.menu, vw.btnInsert.menu, vw.btnDelete.menu];
+             return _.some(menus, function(m) { return m && m.cmpEl && m.cmpEl[0] && m.cmpEl[0].contains(el); });
+         },
+@@ -153,7 +153,6 @@ define([
+                 dh && dh.addComment && dh.addComment();
+             };
+             v.btnComment.on('click', comment);
+-            v.btnTableComment.on('click', comment);
+             // table mode: borders, shading, Insert, Delete (same commands as the Table Design and Layout tabs)
+             var ctx = function() { return me.getApplication().getController('ContextTabs'); };
+             var applyBorders = function(code) { var c = ctx(); c && c.applyCellBorders(code); done(); };
+@@ -183,11 +182,13 @@ define([
+                 if (item.value === 'cells') { var c = ctx(); c && c.dh().onCellsRemove(); }
+                 else ({column: api.remColumn, row: api.remRow, table: api.remTable})[item.value].call(api);
+             });
+-            v.btnStyles.menu.on('show:before', function(menu) { me.fillStyles(menu); });
+             // (on a part of a paragraph, the linked character style is applied, as in Word)
+-            v.btnStyles.menu.on('item:click', function(menu, item) {
+-                api.put_Style(item.value);
+-                done();
++            _.each([v.btnStyles, v.btnBigStyles], function(btn) {
++                btn.menu.on('show:before', function(menu) { me.fillStyles(menu); });
++                btn.menu.on('item:click', function(menu, item) {
++                    api.put_Style(item.value);
++                    done();
++                });
+             });
+         },
+ 
+@@ -323,7 +324,7 @@ define([
+ 
+         isMenuOpen: function() {
+             var v = this.view;
+-            return v.btnStyles.menu.isVisible() || (v.btnHighlight.menu && v.btnHighlight.menu.isVisible && v.btnHighlight.menu.isVisible()) ||
++            return v.btnStyles.menu.isVisible() || v.btnBigStyles.menu.isVisible() || (v.btnHighlight.menu && v.btnHighlight.menu.isVisible && v.btnHighlight.menu.isVisible()) ||
+                 (v.btnFontColor.menu && v.btnFontColor.menu.isVisible && v.btnFontColor.menu.isVisible()) ||
+                 v.cmbFontName.isMenuOpen() || v.cmbFontSize.isMenuOpen() ||
+                 _.some([v.btnBorders, v.btnShading, v.btnInsert, v.btnDelete], function(b) { return b.menu && b.menu.isVisible && b.menu.isVisible(); });
+diff --git a/apps/documenteditor/main/app/view/MiniToolbar.js b/apps/documenteditor/main/app/view/MiniToolbar.js
+index 8f37a068..6b8b336f 100644
+--- a/apps/documenteditor/main/app/view/MiniToolbar.js
++++ b/apps/documenteditor/main/app/view/MiniToolbar.js
+@@ -26,9 +26,9 @@
+ /**
+  *  MiniToolbar.js
+  *
+- *  Word's floating mini toolbar: font, size, grow/shrink, styles, Format
++ *  Word's floating mini toolbar: font, size, grow/shrink and Format
+  *  Painter on the first row; bold, italic, underline, highlight, font colour,
+- *  bullets, numbering and comment on the second. Above a table (right click
++ *  bullets and numbering on the second; tall Styles and New Comment buttons on the right. Above a table (right click
+  *  in a cell) the layout is Word's: font, size, grow, shrink, bullets, numbering, styles / bold,
+  *  italic, underline, highlight, font colour, format painter, borders, shading, and on the
+  *  right the tall Insert, Delete and New comment buttons. The controls reuse the
+@@ -61,9 +61,9 @@ define([
+                 '<div class="mini-row" id="mini-row2"><span class="mini-slot" id="mini-bold"></span><span class="mini-slot" id="mini-italic"></span>' +
+                 '<span class="mini-slot" id="mini-underline"></span><span class="mini-slot" id="mini-highlight"></span>' +
+                 '<span class="mini-slot" id="mini-fontcolor"></span><span class="mini-slot" id="mini-bullets"></span>' +
+-                '<span class="mini-slot" id="mini-numbering"></span><span class="mini-slot" id="mini-comment"></span>' +
++                '<span class="mini-slot" id="mini-numbering"></span>' +
+                 '<span class="mini-slot mini-tbl" id="mini-borders"></span><span class="mini-slot mini-tbl" id="mini-shading"></span></div>' +
+-                '</div><div class="mini-side"><span class="mini-slot" id="mini-insert"></span><span class="mini-slot" id="mini-delete"></span>' +
++                '</div><div class="mini-side"><span class="mini-slot" id="mini-bigstyles"></span><span class="mini-slot" id="mini-insert"></span><span class="mini-slot" id="mini-delete"></span>' +
+                 '<span class="mini-slot" id="mini-tcomment"></span></div></div></div>');
+             $(document.body).append($el);
+             this.$el = $el;
+@@ -134,11 +134,10 @@ define([
+             });
+             this.btnBullets = button('mini-bullets', 'btn-setmarkers', T.tipMarkers, {enableToggle: true});
+             this.btnNumbering = button('mini-numbering', 'btn-numbering', T.tipNumbers, {enableToggle: true});
+-            this.btnComment = button('mini-comment', 'btn-add-comment', me.textNewComment);
+             // table mode (Word's mini toolbar in a cell): borders, shading, tall Insert, Delete and New comment
+             var CT = DE.Views.ContextTabs ? DE.Views.ContextTabs.prototype : {};
+             var bi = function(value, cls, caption) { return {caption: caption, iconCls: 'menu__icon ' + cls, value: value}; };
+-            this.btnBorders = button('mini-borders', 'btn-border-out', CT.txtBorders || 'Borders', {
++            this.btnBorders = button('mini-borders', 'btn-border-bottom', CT.txtBorders || 'Borders', {
+                 split: true,
+                 menu: new Common.UI.Menu({cls: 'shifted-right', items: [
+                     bi('b', 'btn-border-bottom', CT.txtBorderBottom), bi('t', 'btn-border-top', CT.txtBorderTop),
+@@ -169,6 +168,9 @@ define([
+                     caption: caption
+                 }, opts || {}));
+             };
++            this.btnBigStyles = tall('mini-bigstyles', 'btn-big-styles', me.textStyles, {
++                menu: new Common.UI.Menu({style: 'min-width: 180px;', maxHeight: 280, items: []})
++            });
+             this.btnInsert = tall('mini-insert', 'btn-elx-tbl-ins-below', me.textInsert, {
+                 menu: new Common.UI.Menu({items: [
+                     {caption: CT.txtInsertAbove, value: 'above'}, {caption: CT.txtInsertBelow, value: 'below'},
+@@ -181,7 +183,7 @@ define([
+                     {caption: CT.txtDeleteRows, value: 'row'}, {caption: CT.txtDeleteTable, value: 'table'}
+                 ]})
+             });
+-            this.btnTableComment = tall('mini-tcomment', 'btn-big-add-comment', me.textNewComment);
++            this.btnComment = tall('mini-tcomment', 'btn-big-add-comment', me.textNewComment);
+             // Elixir AI: the "Ask Elixir" menu (suggestions for the selection and a free-text field)
+             var AI = window.Common && Common.ElixirAI;
+             this.btnElixir = new Common.UI.Button({
+@@ -221,8 +223,8 @@ define([
+             if (this.tableMode === !!on) return;
+             this.tableMode = !!on;
+             var $el = this.$el, ids = function(l) { return _.map(l, function(i) { return $el.find('#mini-' + i); }); };
+-            var r1 = on ? ['elixir', 'font-name', 'font-size', 'grow', 'shrink', 'bullets', 'numbering', 'styles'] : ['elixir', 'font-name', 'font-size', 'grow', 'shrink', 'styles', 'painter'];
+-            var r2 = on ? ['bold', 'italic', 'underline', 'highlight', 'fontcolor', 'painter', 'borders', 'shading'] : ['bold', 'italic', 'underline', 'highlight', 'fontcolor', 'bullets', 'numbering', 'comment', 'borders', 'shading'];
++            var r1 = on ? ['elixir', 'font-name', 'font-size', 'grow', 'shrink', 'bullets', 'numbering', 'styles'] : ['elixir', 'font-name', 'font-size', 'grow', 'shrink', 'painter', 'styles'];
++            var r2 = on ? ['bold', 'italic', 'underline', 'highlight', 'fontcolor', 'painter', 'borders', 'shading'] : ['bold', 'italic', 'underline', 'highlight', 'fontcolor', 'bullets', 'numbering', 'borders', 'shading'];
+             _.each(ids(r1), function($s) { $el.find('#mini-row1').append($s); });
+             _.each(ids(r2), function($s) { $el.find('#mini-row2').append($s); });
+             $el.toggleClass('mini-table', this.tableMode);
+diff --git a/apps/documenteditor/main/app/view/Toolbar.js b/apps/documenteditor/main/app/view/Toolbar.js
+index f4460cbb..3cff1163 100644
+--- a/apps/documenteditor/main/app/view/Toolbar.js
++++ b/apps/documenteditor/main/app/view/Toolbar.js
+@@ -539,9 +539,9 @@ define([
+                     this.btnBorders = new Common.UI.Button({
+                         id: 'id-toolbar-btn-borders',
+                         cls: 'btn-toolbar',
+-                        iconCls: 'toolbar__icon btn-border-out',
+-                        icls: 'btn-border-out',
+-                        borderId: 'outer',
++                        iconCls: 'toolbar__icon btn-border-bottom',
++                        icls: 'btn-border-bottom',
++                        borderId: 'bottom',
+                         lock: [_set.noParagraphSelected, _set.fixedForm, _set.paragraphLock, _set.headerLock, _set.richEditLock, _set.plainEditLock, _set.previewReviewMode, _set.viewFormMode, _set.lostConnect, _set.disableOnStart, _set.docLockView, _set.docLockForms, _set.docLockComments, _set.viewMode],
+                         split: true,    
+                         menu: true,
+diff --git a/apps/spreadsheeteditor/main/app/view/Toolbar.js b/apps/spreadsheeteditor/main/app/view/Toolbar.js
+index c9081e62..3c5e0d63 100644
+--- a/apps/spreadsheeteditor/main/app/view/Toolbar.js
++++ b/apps/spreadsheeteditor/main/app/view/Toolbar.js
+@@ -588,9 +588,9 @@ define([
+                     me.btnBorders = new Common.UI.Button({
+                         id          : 'id-toolbar-btn-borders',
+                         cls         : 'btn-toolbar',
+-                        iconCls     : 'toolbar__icon btn-border-out',
+-                        icls        : 'btn-border-out',
+-                        borderId    : 'outer',
++                        iconCls     : 'toolbar__icon btn-border-bottom',
++                        icls        : 'btn-border-bottom',
++                        borderId    : Asc.c_oAscBorderOptions.Bottom,
+                         borderswidth: Asc.c_oAscBorderStyles.Thin,
+                         lock        : [_set.editCell, _set.selChart, _set.selChartText, _set.selShape, _set.selShapeText, _set.selImage, _set.selSlicer, _set.lostConnect, _set.coAuth, _set['FormatCells'], _set.editVisibleArea],
+                         split       : true,
+@@ -1155,9 +1155,9 @@ define([
+                 me.btnBorders = new Common.UI.Button({
+                     id          : 'id-toolbar-btn-borders',
+                     cls         : 'btn-toolbar',
+-                    iconCls     : 'toolbar__icon btn-border-out',
+-                    icls        : 'btn-border-out',
+-                    borderId    : 'outer',
++                    iconCls     : 'toolbar__icon btn-border-bottom',
++                    icls        : 'btn-border-bottom',
++                    borderId    : Asc.c_oAscBorderOptions.Bottom,
+                     borderswidth: Asc.c_oAscBorderStyles.Thin,
+                     lock        : [_set.editCell, _set.selChart, _set.selChartText, _set.selShape, _set.selShapeText, _set.selImage, _set.selSlicer, _set.lostConnect, _set.coAuth, _set['FormatCells'], _set.userProtected],
+                     split       : true,
