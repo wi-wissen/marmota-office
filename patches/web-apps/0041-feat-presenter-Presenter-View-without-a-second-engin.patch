@@ -1,0 +1,1535 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 17:59:29 +0000
+Subject: [PATCH] feat(presenter): Presenter View without a second engine; ask
+ about ink at the end of a show
+
+---
+ apps/presentationeditor/main/app.reporter.js  |  71 +---
+ .../main/app/controller/Viewport.js           |  56 ++-
+ .../main/app/presenter-first.js               | 124 ------
+ .../main/app/presenter-view.js                | 356 +++++++++++-------
+ .../main/index.reporter.html                  | 243 +-----------
+ .../main/index.reporter.html.deploy           | 241 +-----------
+ apps/presentationeditor/main/locale/de.json   |   4 +
+ apps/presentationeditor/main/locale/en.json   |   4 +
+ apps/presentationeditor/main/locale/es.json   |   4 +
+ apps/presentationeditor/main/locale/fr.json   |   4 +
+ build/scripts/deploy-reporter.js              |   5 +-
+ 11 files changed, 304 insertions(+), 808 deletions(-)
+ delete mode 100644 apps/presentationeditor/main/app/presenter-first.js
+
+diff --git a/apps/presentationeditor/main/app.reporter.js b/apps/presentationeditor/main/app.reporter.js
+index 666154da..02333a02 100644
+--- a/apps/presentationeditor/main/app.reporter.js
++++ b/apps/presentationeditor/main/app.reporter.js
+@@ -56,8 +56,7 @@ require.config({
+         xregexp         : '../vendor/xregexp/xregexp-all-min',
+         socketio        : '../vendor/socketio/socket.io.min',
+         allfonts        : '../../sdkjs/common/AllFonts',
+-        sdk             : '../../sdkjs/slide/sdk-all-min',
+-        localfonts      : 'common/main/lib/elixir-localfonts/Core'
++        sdk             : '../../sdkjs/slide/sdk-all-min'
+     },
+     shim: {
+         sdk: {
+@@ -74,7 +73,6 @@ require.config({
+ require([
+     'underscore',
+     'sdk',
+-    'localfonts'
+ ], function (_) {
+     window._ = _
+ 
+@@ -115,12 +113,6 @@ require([
+         'isRtlInterface': lang && (lang.lastIndexOf('ar', 0) === 0 || lang.lastIndexOf('he', 0) === 0)
+     });
+ 
+-    // The show is running already. While this window gets its slides it must not send it back to the first one.
+-    var send = api.sendFromReporter;
+-    api.sendFromReporter = function(value) {
+-        if (window.presenterViewReady || value === 'i:am:ready' || /"end"/.test(value)) return send.apply(this, arguments);
+-    };
+-
+     var setDocumentTitle = function(title) {
+         (title) && (window.document.title += (' - ' + title));
+     };
+@@ -160,48 +152,6 @@ require([
+         console.log('progress: ' + proc);
+     };
+ 
+-    // The fonts of this computer, chosen as in the editor window. Without them the presenter sees another font than the
+-    // audience. A computer that answers slowly must not hold up the show: after four seconds it goes on without them.
+-    var computerFonts = function() {
+-        var host = window.opener.parent, fonts = window.opener.Common && window.opener.Common.ElixirLocalFonts, late = false;
+-        if (!host.EOInstallFonts || !fonts || fonts.status !== 'on') return Promise.resolve();
+-        return Promise.race([
+-            host.EOInstallFonts(window, true, function() { return !late && !window.closed; }).catch(function(error) { console.warn(error); }),
+-            new Promise(function(resolve) { setTimeout(function() { late = true; resolve(); }, 4000); })
+-        ]);
+-    };
+-
+-    // The pictures of a local file are only known to the editor window: the engine would ask for addresses that do not
+-    // exist. They also load while the slides are already shown, as in the editor window, large files have hundreds.
+-    var takePictures = function() {
+-        var documentUrls = AscCommon.g_oDocumentUrls, add = documentUrls.addImageUrl, known = window.opener.AscCommon.g_oDocumentUrls;
+-        documentUrls.addImageUrl = function(name, url) {
+-            return add.call(this, name, known.getImageUrl(name) || url);
+-        };
+-        api.ImageLoader.bIsAsyncLoadDocumentImages = true;
+-    };
+-
+-    // Say what went wrong instead of an endless loading picture. The show itself runs in the other window.
+-    var failed = function(error) {
+-        console.error(error);
+-        var mask = document.getElementById('loading-mask');
+-        if (!mask) return;
+-        var german = lang === 'de', french = lang === 'fr', box = document.createElement('div');
+-        box.className = 'loadfail';
+-        box.setAttribute('role', 'alert');
+-        box.style.cssText = 'padding:48px;font:18px/1.5 "Inter","Segoe UI",system-ui,sans-serif;color:#e3e3e3;background:#1f1f1f;min-height:100%;box-sizing:border-box';
+-        box.textContent = german ? 'Die Referentenansicht konnte nicht geladen werden. Die Präsentation läuft weiter, Esc beendet sie.' :
+-            french ? 'Le mode Présentateur n’a pas pu être chargé. Le diaporama continue, Échap l’arrête.' :
+-            'Presenter View could not be loaded. The slide show goes on, Esc ends it.';
+-        var detail = document.createElement('div');
+-        detail.style.cssText = 'margin-top:16px;font-size:13px;opacity:.7;user-select:text';
+-        detail.textContent = String(error && error.message || error).slice(0, 300);
+-        box.appendChild(detail);
+-        mask.replaceChildren(box);
+-    };
+-    window.addEventListener('error', function(event) { event.error && failed(event.error); });
+-    setTimeout(function() { failed(new Error('Timeout')); }, 45000);
+-
+     var onEditorPermissions = function(params) {
+         if (api.DocInfo && api.DocInfo.get_Url() === '_offline_') {
+             var session = window.opener && window.opener.parent && window.opener.parent.EOLocalSession;
+@@ -209,16 +159,11 @@ require([
+                 throw new Error('The current document is unavailable for Presenter View.');
+             }
+ 
+-            // the font engine loads on its own and may be later than a quick snapshot
+-            var fontEngine = new Promise(function(resolve) {
+-                (function check() { window.AscFonts && AscFonts.g_fontApplication ? resolve() : setTimeout(check, 10); })();
++            session.controller.snapshot().then(function(snapshot) {
++                api.asc_openDocumentFromBytes(snapshot.bytes);
++            }, function(error) {
++                console.error(error);
+             });
+-            Promise.all([session.controller.snapshot(), fontEngine.then(computerFonts)]).then(function(results) {
+-                takePictures();
+-                // the fonts embedded in the file
+-                if (window.opener.EOEmbeddedFontsHand) window.opener.EOEmbeddedFontsHand(window);
+-                api.asc_openDocumentFromBytes(results[0].bytes);
+-            }).catch(failed);
+             return;
+         }
+ 
+@@ -229,8 +174,10 @@ require([
+     // api.asc_registerCallback('asc_onOpenDocumentProgress', onOpenDocument);
+     api.asc_registerCallback('asc_onGetEditorPermissions', onEditorPermissions);
+ 
+-	// The editor window listens since before it opened this one.
+-	api.sendFromReporter('i:am:ready');
++	setTimeout(function(){
++		// waiting for an event to be subscribed
++		api.sendFromReporter('i:am:ready');
++	}, 500);
+ 
+ }, function(err) {
+     if (err.requireType == 'timeout' && !reqerr && window.requireTimeourError) {
+diff --git a/apps/presentationeditor/main/app/controller/Viewport.js b/apps/presentationeditor/main/app/controller/Viewport.js
+index a6802815..2811e62e 100644
+--- a/apps/presentationeditor/main/app/controller/Viewport.js
++++ b/apps/presentationeditor/main/app/controller/Viewport.js
+@@ -125,6 +125,7 @@ define([
+             this.api.asc_registerCallback('asc_onCoAuthoringDisconnect',this.onApiCoAuthoringDisconnect.bind(this));
+             Common.NotificationCenter.on('api:disconnect',              this.onApiCoAuthoringDisconnect.bind(this));
+             this.api.asc_registerCallback('asc_onEndDemonstration',      this.onShowEnd.bind(this));
++            this.askForInk();
+         },
+ 
+         getApi: function() {
+@@ -308,13 +309,16 @@ define([
+                     isResized = true;
+                     Common.NotificationCenter.off('window:resize', _onWindowResize);
+                     isCurrent ? me.api.StartDemonstrationFromCurrentSlide('presentation-preview', reporterObject) : me.api.StartDemonstrationFromBeginning('presentation-preview', reporterObject);
+-                    // The audience sees the first slide at once, not only when Presenter View has loaded; that window
+-                    // goes to the slide of the show when it is ready (presenter-view.js).
++                    // The engine would wait for a second engine in Presenter View. Ours needs none (presenter-view.js):
++                    // the show starts here at once and keeps its keys, clicks and ink, that window only looks on.
+                     var show = reporterObject && me.api.WordControl && me.api.WordControl.DemonstrationManager;
+                     if (show && show.waitReporterObject) {
++                        me.presenterWindow = me.api.reporterWindow;
++                        me.presenterWindow.onbeforeunload = me.presenterWindow.onunload = null;
++                        window.removeEventListener('message', me.api.reporterMessagesHandler, false);
++                        me.api.reporterWindow = null;
+                         me.hideNotices(true);
+                         show.EndWaitReporter();
+-                        me.keysUntilPresenterView(show);
+                     }
+                     Common.component.Analytics.trackEvent('Viewport', 'Preview');
+                 };
+@@ -337,20 +341,38 @@ define([
+         // Back to the display of before, see startShow in elixir-slide/Ribbon.js
+         onShowEnd: function () {
+             this.hideNotices(false);
++            this.closePresenterView();
+             try { window.parent.eoDesktop.slideShow('close').catch(function () {}); } catch (e) {}
+         },
+ 
+-        // The engine hands every key to Presenter View; until that window listens, the show takes them itself.
+-        keysUntilPresenterView: function (show) {
+-            var api = this.api,
+-                onKey = function (e) {
+-                    if (!show.Mode || !api.reporterWindow || api.reporterWindow.presenterViewReady) return stop();
+-                    show.onKeyDownCode(e.keyCode);
+-                    e.preventDefault();
+-                    e.stopImmediatePropagation();
+-                },
+-                stop = function () { window.removeEventListener('keydown', onKey, true); };
+-            window.addEventListener('keydown', onKey, true);
++        closePresenterView: function () {
++            var presenter = this.presenterWindow;
++            this.presenterWindow = null;
++            if (!presenter || presenter.closed) return;
++            presenter.leaving = true;
++            presenter.close();
++        },
++
++        // The engine throws away what was drawn on the slides; ask first, like PowerPoint.
++        askForInk: function () {
++            var me = this, api = this.api, end = api.EndDemonstration, asking = false;
++            api.EndDemonstration = function (noFullScreen) {
++                var ink = me.viewport.mode.isEdit && api.getAnnotations();
++                if (!ink || ink.isEmpty()) return end.apply(api, arguments);
++                me.closePresenterView();
++                if (asking) return;
++                asking = true;
++                Common.UI.warning({
++                    title: me.textInkTitle,
++                    msg: me.textKeepInk,
++                    buttons: [{value: 'keep', caption: me.textKeep}, {value: 'discard', caption: me.textDiscard}],
++                    primary: 'keep',
++                    callback: function (btn) {
++                        asking = false;
++                        api.closeDemonstration(btn !== 'discard', noFullScreen);
++                    }
++                });
++            };
+         },
+ 
+         onFileMenu: function (opts) {
+@@ -465,6 +487,10 @@ define([
+         },
+ 
+         textFitPage: 'Fit to Page',
+-        textFitWidth: 'Fit to Width'
++        textFitWidth: 'Fit to Width',
++        textInkTitle: 'Ink annotations',
++        textKeepInk: 'Do you want to keep your ink annotations?',
++        textKeep: 'Keep',
++        textDiscard: 'Discard'
+     }, PE.Controllers.Viewport));
+ });
+diff --git a/apps/presentationeditor/main/app/presenter-first.js b/apps/presentationeditor/main/app/presenter-first.js
+deleted file mode 100644
+index 98d873a5..00000000
+--- a/apps/presentationeditor/main/app/presenter-first.js
++++ /dev/null
+@@ -1,124 +0,0 @@
+-/*
+- * SPDX-FileCopyrightText: 2026 Marmota Office contributors
+- * SPDX-License-Identifier: AGPL-3.0-only
+- *
+- * Presenter View before its engine is there. Loading the engine and laying out all slides takes seconds; the editor
+- * window that opened this one can draw every slide right away. So this page shows the current slide, the next one, the
+- * notes and the time at once, in the places of presenter-view.js, which takes over as soon as the engine is ready.
+- * The slides can already be changed.
+- */
+-(function () {
+-    'use strict';
+-    var mask = document.getElementById('loading-mask'), editor, control, slides;
+-    try {
+-        editor = window.opener.editor;
+-        control = editor.WordControl;
+-        slides = control.m_oLogicDocument.Slides;
+-        if (!mask || !slides.length) return;
+-    } catch (e) { return; }
+-
+-    var german = lang === 'de', french = lang === 'fr', spanish = lang === 'es';
+-    var words = {
+-        next: german ? 'Nächste Folie' : french ? 'Diapositive suivante' : spanish ? 'Diapositiva siguiente' : 'Next slide',
+-        slide: german ? 'Folie {0} von {1}' : french ? 'Diapositive {0} sur {1}' : spanish ? 'Diapositiva {0} de {1}' : 'Slide {0} of {1}',
+-        none: german ? 'Keine Notizen' : french ? 'Aucune note' : spanish ? 'Sin notas' : 'No notes'
+-    };
+-    var stored = function (key, fallback) { try { return parseFloat(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; } };
+-    var split = stored('pe-presenter-split', 72);
+-    var style = document.createElement('style');
+-    style.textContent = '#loading-mask *{box-sizing:border-box}.pf{position:absolute;inset:0;background:#1f1f1f;color:#e3e3e3;font:15px "Inter","Segoe UI",system-ui,Cantarell,sans-serif;display:grid;padding:0 24px;gap:0 20px;user-select:none;' +
+-        'grid-template:56px 48px minmax(0,1fr) 72px / minmax(0,' + split + 'fr) 1px minmax(0,' + (100 - split) + 'fr)}' +
+-        '.pf-top{grid-column:1/-1;border-bottom:1px solid #4a4a4a}.pf-time{display:flex;align-items:center;justify-content:space-between;font-size:21px;font-variant-numeric:tabular-nums}' +
+-        '.pf-line{grid-column:2;grid-row:2/5;background:#4a4a4a;margin:12px 0}.pf-label{grid-column:3;grid-row:2;display:flex;align-items:center;font-size:19px}' +
+-        '.pf-main{grid-column:1;grid-row:3/5;min-height:0;text-align:center}.pf-main img{display:block;margin:0 auto}.pf-position{height:72px;display:flex;align-items:center;justify-content:center;font-size:17px;font-variant-numeric:tabular-nums}' +
+-        '.pf-side{grid-column:3;grid-row:3/5;min-height:0;display:flex;flex-direction:column}.pf-side img{width:100%;max-height:45vh;object-fit:contain;object-position:left top;border-radius:4px}' +
+-        '.pf-notes{flex:1;min-height:0;overflow:hidden;margin-top:18px;padding:16px 4px 12px 0;border-top:1px solid #4a4a4a;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.4}';
+-    document.head.appendChild(style);
+-    var page = document.createElement('div'), part = function (name, parent, tag) {
+-        var el = document.createElement(tag || 'div');
+-        el.className = name;
+-        (parent || page).appendChild(el);
+-        return el;
+-    };
+-    page.className = 'pf';
+-    part('pf-top');
+-    var time = part('pf-time'), timer = part('', time, 'span'), clock = part('', time, 'span');
+-    part('pf-line');
+-    part('pf-label').textContent = words.next;
+-    var main = part('pf-main'), picture = part('', main, 'img'), position = part('pf-position', main);
+-    var side = part('pf-side'), next = part('', side, 'img'), notes = part('pf-notes', side);
+-    notes.style.fontSize = stored('pe-presenter-notes-size', 22) + 'px';
+-    mask.replaceChildren(page);
+-
+-    var state = window.presenterFirst = { since: Date.now(), steps: 0 }, shown = -1;
+-    var live = function () {
+-        var manager = control.DemonstrationManager, waiting = manager.waitReporterObject;
+-        return Math.max(0, waiting ? waiting[1] || 0 : manager.SlideNum);
+-    };
+-    var notesOf = function (slide) {
+-        try { return slide.notes.getBodyShape().getDocContent().GetText({ ParaSeparator: '\n', NewLineSeparator: '\n' }).replace(/\s+$/, ''); } catch (e) { return ''; }
+-    };
+-    // the editor window underlines spelling mistakes, a slide show does not
+-    var image = function (index, width) {
+-        var pen = window.opener.AscCommon.CGraphics.prototype, lines = pen.DrawSpellingLine;
+-        pen.DrawSpellingLine = function () {};
+-        try { return editor.asc_getSlideImage(index, width) || ''; } finally { pen.DrawSpellingLine = lines; }
+-    };
+-    var size = function () {
+-        var ratio = control.m_oLogicDocument.GetWidthMM() / control.m_oLogicDocument.GetHeightMM();
+-        var width = Math.floor(Math.min(main.clientWidth, Math.max(90, innerHeight - main.getBoundingClientRect().top - 72) * ratio));
+-        picture.style.width = width + 'px';
+-        picture.style.height = Math.floor(width / ratio) + 'px';
+-        return width;
+-    };
+-    var draw = function () {
+-        var index = live();
+-        if (index === shown) return;
+-        shown = index;
+-        var following = index + 1;
+-        while (slides[following] && !slides[following].isVisible()) following++;
+-        picture.src = image(Math.min(index, slides.length - 1), Math.min(2560, size() * (window.devicePixelRatio || 1)));
+-        next.style.visibility = slides[following] ? '' : 'hidden';
+-        if (slides[following]) next.src = image(following, 960);
+-        position.textContent = words.slide.replace('{0}', Math.min(index + 1, slides.length)).replace('{1}', slides.length);
+-        notes.textContent = slides[index] && notesOf(slides[index]) || words.none;
+-    };
+-    var two = function (n) { return (n < 10 ? '0' : '') + n; };
+-    var tick = function () {
+-        var seconds = Math.floor((Date.now() - state.since) / 1000);
+-        timer.textContent = Math.floor(seconds / 3600) + ':' + two(Math.floor(seconds / 60) % 60) + ':' + two(seconds % 60);
+-        clock.textContent = new Date().toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+-    };
+-    var tell = function (command) { window.opener.postMessage(JSON.stringify({ reporter_command: command }), '*'); };
+-    var move = function (command) {
+-        var before = live();
+-        tell(command);
+-        setTimeout(function () {
+-            // an animation of the slide is one step on the same slide; the engine catches up on them
+-            state.steps = live() !== before ? 0 : Math.max(0, state.steps + (command === 'next' ? 1 : -1));
+-            draw();
+-        }, 0);
+-    };
+-    var keys = function (e) {
+-        if (e.ctrlKey || e.metaKey || e.altKey) return;
+-        if (e.key === 'Escape') tell('end');
+-        else if (/^(ArrowRight|ArrowDown|PageDown|Enter| |n|N)$/.test(e.key)) move('next');
+-        else if (/^(ArrowLeft|ArrowUp|PageUp|Backspace|p|P)$/.test(e.key)) move('prev');
+-        else return;
+-        e.preventDefault();
+-        e.stopImmediatePropagation();
+-    };
+-    var click = function () { move('next'); };
+-    picture.addEventListener('click', click);
+-    window.addEventListener('keydown', keys, true);
+-    window.addEventListener('resize', size);
+-    var clockwork = setInterval(tick, 250);
+-    state.end = function () {
+-        window.removeEventListener('keydown', keys, true);
+-        window.removeEventListener('resize', size);
+-        clearInterval(clockwork);
+-        style.remove();
+-    };
+-    tick();
+-    draw();
+-})();
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+index 0ba06256..57570c66 100644
+--- a/apps/presentationeditor/main/app/presenter-view.js
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -3,10 +3,11 @@
+  * SPDX-License-Identifier: AGPL-3.0-only
+  *
+  * Presenter View laid out like PowerPoint's: the current slide large on the left with timer and clock above and the
+- * tools below, the next slide and the notes on the right. Loaded by index.reporter.html.
++ * tools below, the next slide and the notes on the right. Inlined into index.reporter.html.
+  *
+- * The slide itself, the ink tools and the laser pointer stay those of the engine: #editor_sdk is reduced to the slide,
+- * and the engine's own (hidden) buttons do the work. The audience sees the editor window that opened this one.
++ * There is one engine and one document, those of the editor window that opened this one and shows the slides to the
++ * audience. This window shows a live copy of that picture, asks the engine for the other slides and the notes, and
++ * hands keys, clicks and ink to it. So it is there at once and always at the same step as the audience.
+  */
+ (function () {
+     'use strict';
+@@ -17,26 +18,31 @@
+             black: 'Black screen', white: 'White screen', more: 'More options', smaller: 'Smaller notes', larger: 'Larger notes',
+             pen: 'Pen and laser pointer', laser: 'Laser pointer', highlighter: 'Highlighter', eraser: 'Eraser', eraseAll: 'Erase all ink on slide',
+             pause: 'Pause timer', resume: 'Resume timer', restart: 'Restart timer', prev: 'Previous', forward: 'Next', slide: 'Slide {0} of {1}',
+-            first: 'First slide', last: 'Last slide', back: 'Back' },
++            first: 'First slide', last: 'Last slide', back: 'Back',
++            failed: 'Presenter View could not be loaded. The slide show goes on.' },
+         de: { next: 'Nächste Folie', end: 'Ende der Bildschirmpräsentation', noNotes: 'Keine Notizen', fullscreen: 'Vollbild', display: 'Anzeigeeinstellungen',
+             swap: 'Referentenansicht und Bildschirmpräsentation tauschen', endShow: 'Bildschirmpräsentation beenden', all: 'Alle Folien anzeigen', zoom: 'In die Folie zoomen',
+             black: 'Schwarzer Bildschirm', white: 'Weißer Bildschirm', more: 'Weitere Optionen', smaller: 'Notizen kleiner', larger: 'Notizen größer',
+             pen: 'Stift und Laserpointer', laser: 'Laserpointer', highlighter: 'Textmarker', eraser: 'Radierer', eraseAll: 'Alle Freihandeingaben auf der Folie löschen',
+             pause: 'Zeitmessung anhalten', resume: 'Zeitmessung fortsetzen', restart: 'Zeitmessung neu starten', prev: 'Zurück', forward: 'Weiter', slide: 'Folie {0} von {1}',
+-            first: 'Erste Folie', last: 'Letzte Folie', back: 'Zurück' },
++            first: 'Erste Folie', last: 'Letzte Folie', back: 'Zurück',
++            failed: 'Die Referentenansicht konnte nicht geladen werden. Die Präsentation läuft weiter.' },
+         fr: { next: 'Diapositive suivante', end: 'Fin du diaporama', noNotes: 'Aucune note', fullscreen: 'Plein écran', display: 'Paramètres d’affichage',
+             swap: 'Permuter le mode Présentateur et le diaporama', endShow: 'Arrêter le diaporama', all: 'Afficher toutes les diapositives', zoom: 'Zoomer dans la diapositive',
+             black: 'Écran noir', white: 'Écran blanc', more: 'Autres options', smaller: 'Réduire les commentaires', larger: 'Agrandir les commentaires',
+             pen: 'Stylet et pointeur laser', laser: 'Pointeur laser', highlighter: 'Surligneur', eraser: 'Gomme', eraseAll: 'Effacer les entrées manuscrites',
+             pause: 'Suspendre le minuteur', resume: 'Reprendre le minuteur', restart: 'Redémarrer le minuteur', prev: 'Précédent', forward: 'Suivant', slide: 'Diapositive {0} sur {1}',
+-            first: 'Première diapositive', last: 'Dernière diapositive', back: 'Retour' },
++            first: 'Première diapositive', last: 'Dernière diapositive', back: 'Retour',
++            failed: 'Le mode Présentateur n’a pas pu être chargé. Le diaporama continue.' },
+         es: { next: 'Diapositiva siguiente', end: 'Fin de la presentación', noNotes: 'Sin notas', fullscreen: 'Pantalla completa', display: 'Configuración de pantalla',
+             swap: 'Intercambiar vista del moderador y presentación', endShow: 'Finalizar presentación', all: 'Ver todas las diapositivas', zoom: 'Acercar la diapositiva',
+             black: 'Pantalla en negro', white: 'Pantalla en blanco', more: 'Más opciones', smaller: 'Notas más pequeñas', larger: 'Notas más grandes',
+             pen: 'Lápiz y puntero láser', laser: 'Puntero láser', highlighter: 'Marcador de resaltado', eraser: 'Borrador', eraseAll: 'Borrar todas las entradas de lápiz',
+             pause: 'Pausar temporizador', resume: 'Reanudar temporizador', restart: 'Reiniciar temporizador', prev: 'Anterior', forward: 'Siguiente', slide: 'Diapositiva {0} de {1}',
+-            first: 'Primera diapositiva', last: 'Última diapositiva', back: 'Atrás' }
++            first: 'Primera diapositiva', last: 'Última diapositiva', back: 'Atrás',
++            failed: 'No se pudo cargar la vista del moderador. La presentación continúa.' }
+     };
++    var COLORS = ['FFFFFF', '000000', 'E81416', 'FFA500', 'FAEB36', '79C314', '487DE7', '4B369D', '70369D'];
+     var language = ((/[?&]lang=([a-z]+)/i.exec(location.search) || [])[1] || 'en').toLowerCase();
+     var text = TEXTS[language] || TEXTS.en;
+ 
+@@ -59,10 +65,10 @@
+     };
+ 
+     var css = '' +
+-        'body.pv{background:#1f1f1f;color:#e3e3e3;font:15px var(--pv-font);--pv-font:"Inter","Segoe UI",system-ui,Cantarell,sans-serif;overflow:hidden}' +
+-        '.pv #editor_sdk{position:absolute!important;background:#000}' +
+-        '.pv #id_reporter_dem_controller{left:-9999px!important;visibility:hidden}.pv #dem_tooltip{display:none!important}' +
+-        '.pv #id_main_parent{border:0!important}' +
++        'html,body{margin:0;height:100%}body{background:#1f1f1f;color:#e3e3e3;font:15px "Inter","Segoe UI",system-ui,Cantarell,sans-serif;overflow:hidden}' +
++        '.pv-stage{position:absolute;overflow:hidden;background:#000}.pv-stage canvas{display:block;width:100%;height:100%;touch-action:none}' +
++        '.pv-dot{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#ff2a2a;box-shadow:0 0 8px 3px #ff2a2a99;pointer-events:none}.pv-dot[hidden]{display:none}' +
++        '.pv-finish{position:absolute;inset:0;background:#000;color:#b5b5b5;display:flex;align-items:center;justify-content:center}.pv-finish[hidden]{display:none}' +
+         '#pv,#pv *{box-sizing:border-box;user-select:none}#pv{position:absolute;inset:0;display:grid;padding:0 24px;gap:0 20px;' +
+         'grid-template:56px 48px var(--pv-height,1fr) 72px minmax(0,1fr) / minmax(0,var(--pv-left,72fr)) 1px minmax(0,var(--pv-right,28fr))}' +
+         '#pv button{font:inherit;color:inherit;background:none;border:0;border-radius:6px;padding:6px;display:inline-flex;align-items:center;gap:10px;cursor:pointer}' +
+@@ -110,26 +116,26 @@
+         set: function (key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+     };
+ 
+-    var api, control, root, ui = {}, current = 0, count = 0, images = {}, menu = null, zoomed = null, blank = null;
++    var host = window.opener, api, control, show, root, ui = {}, current = -1, count = 0, images = {}, menu = null, zoomed = null, blank = null;
+ 
+     // ---- the audience's window ------------------------------------------------------------------------
+     var audience = function () {
+-        try { return window.opener.document.getElementById('pe-preview'); } catch (e) { return null; }
++        try { return host.document.getElementById('pe-preview'); } catch (e) { return null; }
+     };
+     var shell = function (action) {
+         try {
+-            var bridge = window.opener.parent.eoDesktop;
++            var bridge = host.parent.eoDesktop;
+             return bridge && bridge.slideShow ? bridge.slideShow(action) : Promise.resolve(null);
+         } catch (e) { return Promise.resolve(null); }
+     };
+     var setBlank = function (color) {
+         blank = blank === color ? null : color;
+-        var host = audience();
+-        if (host) {
+-            var cover = host.querySelector('.pv-audience-blank');
++        var preview = audience();
++        if (preview) {
++            var cover = preview.querySelector('.pv-audience-blank');
+             if (!blank) cover && cover.remove();
+             else {
+-                if (!cover) { cover = host.ownerDocument.createElement('div'); cover.className = 'pv-audience-blank'; host.appendChild(cover); }
++                if (!cover) { cover = preview.ownerDocument.createElement('div'); cover.className = 'pv-audience-blank'; preview.appendChild(cover); }
+                 cover.style.cssText = 'position:absolute;inset:0;z-index:1000;cursor:none;background:' + blank;
+             }
+         }
+@@ -145,9 +151,9 @@
+             el.style.transformOrigin = point ? point.x * 100 + '% ' + point.y * 100 + '%' : '';
+             el.style.transform = point ? 'scale(2)' : '';
+         };
+-        var host = audience();
+-        if (host) { host.style.overflow = 'hidden'; transform(host.querySelector('#presentation-preview')); }
+-        transform(document.getElementById('id_reporter_dem'));
++        var preview = audience();
++        if (preview) { preview.style.overflow = 'hidden'; transform(preview.querySelector('#presentation-preview')); }
++        transform(ui.canvas);
+         ui.zoom.setAttribute('aria-pressed', !!point);
+         updateCover();
+     };
+@@ -157,15 +163,116 @@
+         ui.cover.style.background = blank ? (blank === '#000' ? 'rgba(0,0,0,.65)' : 'rgba(255,255,255,.75)') : '';
+     };
+ 
+-    // ---- slides ---------------------------------------------------------------------------------------
++    // ---- the current slide ----------------------------------------------------------------------------
++    // A copy of what the engine draws for the audience, with every step of an animation or transition.
++    var dirty = true, still = 0, watched = null;
++    var watch = function (canvas) {
++        var pen = canvas.getContext('2d');
++        watched = canvas;
++        ['drawImage', 'fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'fillText', 'strokeText', 'putImageData'].forEach(function (name) {
++            pen[name] = function () { dirty = true; return Object.getPrototypeOf(pen)[name].apply(pen, arguments); };
++        });
++    };
++    var unwatch = function () {
++        var pen = watched && watched.getContext('2d');
++        if (pen) Object.keys(pen).forEach(function (name) { delete pen[name]; });
++        watched = null;
++    };
++    var copy = function () {
++        var pen = ui.canvas.getContext('2d'), area = show.Transition.Rect;
++        if (!area || !area.w) return;
++        pen.imageSmoothingQuality = 'high';
++        [show.Canvas, show.Overlay].forEach(function (layer) {
++            if (layer) pen.drawImage(layer, area.x, area.y, area.w, area.h, 0, 0, ui.canvas.width, ui.canvas.height);
++        });
++    };
++    // The display of the audience may have far fewer pixels than this one. Then a slide that stands still is drawn
++    // again in the size of this window.
++    var sharpen = function () {
++        var player = show.GetCurrentAnimPlayer();
++        if (!player || show.Transition.Rect.w > ui.canvas.width * .8) return;
++        var sheet = host.document.createElement('canvas');
++        sheet.width = ui.canvas.width;
++        sheet.height = ui.canvas.height;
++        player.drawFrame(sheet, { x: 0, y: 0, w: sheet.width, h: sheet.height });
++        ui.canvas.getContext('2d').drawImage(sheet, 0, 0);
++    };
++    var frame = function () {
++        requestAnimationFrame(frame);
++        if (!show.Mode || !show.Canvas) return;
++        if (watched !== show.Canvas) { unwatch(); watch(show.Canvas); dirty = true; }
++        var moving = show.Transition.IsPlaying();
++        if (show.SlideNum !== current) { update(show.SlideNum); dirty = true; }
++        if (dirty || moving) { copy(); dirty = moving; still = performance.now(); }
++        else if (still && performance.now() - still > 250) { still = 0; sharpen(); }
++    };
++
++    // Pointer: the engine gets the event at the same place of its own picture.
++    var laser = false, tool = null, color = 'E81416';
++    var place = function (e) {
++        var box = ui.canvas.getBoundingClientRect();
++        return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
++    };
++    var hand = function (e) {
++        if (!show.Canvas) return;
++        var at = place(e), area = show.Transition.Rect, scale = show.Canvas.width / show.Canvas.clientWidth;
++        show.Canvas.dispatchEvent(new host.PointerEvent(e.type, { bubbles: true, cancelable: true, view: host, pointerId: e.pointerId, pointerType: e.pointerType,
++            button: e.button, buttons: e.buttons, pressure: e.pressure, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
++            clientX: (area.x + at.x * area.w) / scale, clientY: (area.y + at.y * area.h) / scale }));
++        ui.canvas.style.cursor = show.Canvas.style.cursor === 'none' ? '' : show.Canvas.style.cursor;
++    };
++    var point = function (e) {
++        var at = e && place(e), inside = at && at.x >= 0 && at.x <= 1 && at.y >= 0 && at.y <= 1;
++        ui.dot.hidden = !inside;
++        ui.canvas.style.cursor = inside ? 'none' : '';
++        if (!inside) { show.PointerRemove(); return; }
++        ui.dot.style.left = at.x * 100 + '%';
++        ui.dot.style.top = at.y * 100 + '%';
++        show.PointerMove(at.x, at.y);
++    };
++    var listen = function () {
++        ui.canvas.addEventListener('pointerdown', function (e) { closeMenu(); if (laser) return; ui.canvas.setPointerCapture(e.pointerId); hand(e); });
++        ui.canvas.addEventListener('pointermove', function (e) { if (laser) point(e); else hand(e); });
++        ui.canvas.addEventListener('pointerup', function (e) { if (!laser) hand(e); });
++        ui.canvas.addEventListener('pointerleave', function () { if (laser) point(null); });
++        ui.canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
++        ui.stage.addEventListener('wheel', function (e) { if (!zoomed && !blank && e.deltaY) show.onMouseWheelDelta(e.deltaY > 0 ? 1 : -1); }, { passive: true });
++    };
++    var usePen = function (name) {
++        laser = name === 'laser' && !laser;
++        tool = name === 'laser' || name === tool ? null : name;
++        if (!laser) point(null);
++        if (!tool) api.asc_StopInkDrawer();
++        else if (tool === 'eraser') api.asc_StartInkEraser();
++        else {
++            var Asc = host.Asc, value = parseInt(color, 16), paint = new Asc.asc_CColor(), pen = new Asc.asc_CStroke();
++            paint.asc_putType(Asc.c_oAscColor.COLOR_TYPE_SRGB);
++            paint.asc_putR(value >> 16);
++            paint.asc_putG(value >> 8 & 255);
++            paint.asc_putB(value & 255);
++            paint.asc_putA(255);
++            pen.asc_putType(Asc.c_oAscStrokeType.STROKE_COLOR);
++            pen.asc_putColor(paint);
++            pen.asc_putPrstDash(Asc.c_oDashType.solid);
++            pen.asc_putWidth(tool === 'pen' ? 1 : 6);
++            pen.asc_putTransparent((tool === 'pen' ? 100 : 50) * 2.55);
++            api.asc_StartDrawInk(pen);
++        }
++        ui.pen.setAttribute('aria-pressed', !!(laser || tool));
++    };
++
++    // ---- the other slides -----------------------------------------------------------------------------
+     var slideImage = function (index, width) {
+         var key = index + '/' + width;
+-        return images[key] || (images[key] = api.asc_getSlideImage(index, width));
++        if (images[key]) return images[key];
++        // the editor window underlines spelling mistakes, a slide show does not
++        var pen = host.AscCommon.CGraphics.prototype, lines = pen.DrawSpellingLine;
++        pen.DrawSpellingLine = function () {};
++        try { return images[key] = api.asc_getSlideImage(index, width) || ''; } finally { pen.DrawSpellingLine = lines; }
+     };
+-    // The pictures arrive while the slides are already shown (app.reporter.js). The engine draws the current slide again
+-    // by itself, the previews are ours.
++    // The pictures of a large file may still arrive while the slides are shown.
+     var watchPictures = function () {
+-        var loaded = api.asyncImageEndLoadedBackground, timer = null;
++        var loaded = api.asyncImageEndLoadedBackground, timer = null, own = Object.prototype.hasOwnProperty.call(api, 'asyncImageEndLoadedBackground');
+         api.asyncImageEndLoadedBackground = function () {
+             loaded.apply(api, arguments);
+             if (timer) return;
+@@ -176,34 +283,10 @@
+                 if (ui.grid) ui.grid.redraw();
+             }, 250);
+         };
+-        images = {};
+-        showNext();
+-        control.DemonstrationManager.Resize(true);
+-    };
+-    // Ink is sent between the two windows with the id of its slide, but each window numbers its slides itself:
+-    // without a translation nothing drawn here reaches the audience, and the other way round.
+-    var translateInk = function (editor, method, receiver) {
+-        var ids = function (of) { return of.WordControl.m_oLogicDocument.Slides.map(function (slide) { return slide.Id; }); };
+-        var send = editor[method];
+-        editor[method] = function (data) {
+-            if (typeof data === 'string' && data.indexOf('"annotation"') > 0) try {
+-                var message = JSON.parse(data), ink = message.reporter_command ? message.value : message.annotation;
+-                var id = /^[^;]*/.exec(ink.value)[0], index = ink.type === 'change_track' ? -1 : ids(editor).indexOf(id);
+-                if (index >= 0) {
+-                    ink.value = ids(receiver)[index] + ink.value.slice(id.length);
+-                    data = JSON.stringify(message);
+-                }
+-            } catch (e) {}
+-            return send.call(editor, data);
+-        };
+-        window.addEventListener('beforeunload', function () { delete editor[method]; });
+-    };
+-    // no notices of the program above the slides
+-    var hideNotices = function (hide) {
+-        try { window.opener.parent.document.documentElement.classList.toggle('slide-show', hide); } catch (e) {}
++        return function () { if (own) api.asyncImageEndLoadedBackground = loaded; else delete api.asyncImageEndLoadedBackground; };
+     };
+     var showNext = function () { if (ui.next.dataset.slide) ui.next.src = slideImage(parseInt(ui.next.dataset.slide, 10), 960); };
+-    var isShown = function (index) { return control.DemonstrationManager.IsVisibleSlide(index); };
++    var isShown = function (index) { return show.IsVisibleSlide(index); };
+     var notesOf = function (index) {
+         try {
+             var body = control.m_oLogicDocument.Slides[index].notes.getBodyShape();
+@@ -212,20 +295,22 @@
+     };
+     var update = function (index) {
+         count = api.getCountPages();
++        current = index;
+         var finished = index >= count;
+-        current = Math.min(index, count - 1);
+-        ui.position.textContent = text.slide.replace('{0}', current + 1).replace('{1}', count);
+-        var next = current + 1;
++        ui.finish.hidden = !finished;
++        index = Math.min(index, count - 1);
++        ui.position.textContent = text.slide.replace('{0}', index + 1).replace('{1}', count);
++        var next = index + 1;
+         while (next < count && !isShown(next)) next++;
+         ui.next.hidden = finished || next >= count;
+         ui.end.hidden = !ui.next.hidden;
+         ui.next.dataset.slide = ui.next.hidden ? '' : next;
+         showNext();
+-        var notes = finished ? '' : notesOf(current);
++        var notes = finished ? '' : notesOf(index);
+         ui.notes.textContent = notes || text.noNotes;
+         ui.notes.classList.toggle('pv-empty', !notes);
+         ui.notes.scrollTop = 0;
+-        ui.prev.disabled = current === 0 && !finished;
++        ui.prev.disabled = index === 0 && !finished;
+         if (zoomed) setZoom(null);
+         if (blank) setBlank(blank);
+     };
+@@ -238,7 +323,7 @@
+             item.type = 'button';
+             label.textContent = index + 1;
+             if (index === current) item.setAttribute('aria-current', 'true');
+-            item.addEventListener('click', function () { toggleGrid(); api.DemonstrationGoToSlide(index); });
++            item.addEventListener('click', function () { toggleGrid(); show.GoToSlide(index); });
+             all.push(function () { img.src = slideImage(index, 480); });
+         })(i);
+         var draw = function () {
+@@ -253,10 +338,15 @@
+     };
+ 
+     // ---- time -----------------------------------------------------------------------------------------
+-    var running = function () { return control.reporterTimer !== -1; };
++    var since = Date.now(), before = 0; // since is 0 while the timer is paused, before is the time until then
++    var running = function () { return since > 0; };
++    var elapsed = function () { return before + (running() ? Date.now() - since : 0); };
+     var two = function (n) { return (n < 10 ? '0' : '') + n; };
+     var tick = function () {
+-        var seconds = Math.max(0, Math.floor((running() ? control.reporterTimerFunc(true) : control.reporterTimerAdd) / 1000));
++        if (!show.Mode) { leave(); return; }
++        // Escape puts the pen away, in either window
++        if (tool && !api.isInkDrawerOn()) { tool = null; ui.pen.setAttribute('aria-pressed', 'false'); }
++        var seconds = Math.floor(elapsed() / 1000);
+         ui.timer.textContent = Math.floor(seconds / 3600) + ':' + two(Math.floor(seconds / 60) % 60) + ':' + two(seconds % 60);
+         ui.clock.textContent = new Date().toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+         var name = running() ? 'pause' : 'resume';
+@@ -287,48 +377,50 @@
+         menu.style.left = Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+         menu.style.top = (below ? box.bottom + 6 : box.top - menu.offsetHeight - 6) + 'px';
+     };
+-    var tool = function (name) { return document.querySelector('#dem_id_draw_menu a[data-tool="' + name + '"]'); };
+     var penMenu = function (anchor) {
+         openMenu(anchor, function (add) {
+-            var click = function (el) { return function () { el && el.click(); setTimeout(updatePen, 0); }; };
+-            add(text.laser, click(document.getElementById('dem_id_pointer')), control.reporterPointer);
++            add(text.laser, function () { usePen('laser'); }, laser);
+             ['pen', 'highlighter', 'eraser'].forEach(function (name) {
+-                add(name === 'pen' ? text.pen.split(/ (?:and|und|et|y) /)[0] : text[name], click(tool(name)), tool(name) && tool(name).dataset.checked);
++                add(name === 'pen' ? text.pen.split(/ (?:and|und|et|y) /)[0] : text[name], function () { usePen(name); }, tool === name);
+             });
+-            add(text.eraseAll, click(tool('erase-all')));
++            add(text.eraseAll, function () { api.asc_EraseAllInksOnSlide(); });
+             var colors = element('div', 'pv-colors', menu);
+-            document.querySelectorAll('.menu-color-cell').forEach(function (cell) {
++            COLORS.forEach(function (value) {
+                 var swatch = element('button', '', colors);
+                 swatch.type = 'button';
+-                swatch.style.background = '#' + cell.dataset.value;
+-                swatch.setAttribute('aria-label', '#' + cell.dataset.value);
+-                swatch.setAttribute('aria-pressed', control.currentDrawColor === cell.dataset.value);
+-                swatch.addEventListener('click', function () { closeMenu(); cell.click(); setTimeout(updatePen, 0); });
++                swatch.style.background = '#' + value;
++                swatch.setAttribute('aria-label', '#' + value);
++                swatch.setAttribute('aria-pressed', color === value);
++                swatch.addEventListener('click', function () {
++                    var name = tool === 'highlighter' ? tool : 'pen';
++                    closeMenu();
++                    color = value;
++                    tool = null;
++                    usePen(name);
++                });
+             });
+         });
+     };
+-    var updatePen = function () {
+-        ui.pen.setAttribute('aria-pressed', !!(control.reporterPointer || document.querySelector('#dem_id_draw_menu a[data-checked]')));
+-    };
+     var toggleFullscreen = function () {
+         if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(function () {});
+     };
+ 
+     // ---- page -----------------------------------------------------------------------------------------
+     var layout = function () {
+-        var sdk = document.getElementById('editor_sdk'), slot = ui.slide.getBoundingClientRect();
+-        var logic = control.m_oLogicDocument, ratio = logic ? logic.GetWidthMM() / logic.GetHeightMM() : 16 / 9;
++        var slot = ui.slide.getBoundingClientRect(), logic = control.m_oLogicDocument, ratio = logic.GetWidthMM() / logic.GetHeightMM();
+         root.style.setProperty('--pv-ratio', ratio);
+         // the tools follow right below the slide
+         var width = Math.floor(Math.min(slot.width, Math.max(90, innerHeight - slot.top - 72) * ratio)), height = Math.floor(width / ratio);
+         root.style.setProperty('--pv-height', height + 'px');
+-        [sdk, ui.cover].forEach(function (el) {
++        [ui.stage, ui.cover].forEach(function (el) {
+             el.style.left = Math.round(slot.left + (slot.width - width) / 2) + 'px';
+             el.style.top = Math.round(slot.top) + 'px';
+             el.style.width = width + 'px';
+             el.style.height = height + 'px';
+         });
+-        control.OnResize();
++        ui.canvas.width = Math.round(width * devicePixelRatio);
++        ui.canvas.height = Math.round(height * devicePixelRatio);
++        dirty = true;
+     };
+     var setNotesSize = function (size) {
+         size = Math.max(12, Math.min(60, size));
+@@ -343,10 +435,9 @@
+     };
+     var build = function () {
+         element('style', '', document.head).textContent = css;
+-        document.body.classList.add('pv');
+         root = element('div', '');
+         root.id = 'pv';
+-        document.body.insertBefore(root, document.getElementById('editor_sdk'));
++        document.body.appendChild(root);
+ 
+         var top = element('div', 'pv-top', root);
+         button('fullscreen', top, toggleFullscreen, true);
+@@ -355,28 +446,29 @@
+         ui.display.style.display = 'none';
+         ui.display.lastChild.textContent = text.swap;
+         shell('state').then(function (state) { if (state && state.canSwap) { ui.display.hidden = false; ui.display.style.display = ''; } }, function () {});
+-        button('endShow', top, function () { api.EndDemonstration(); }, true);
++        button('endShow', top, function () { leave(); }, true);
+ 
+         var time = element('div', 'pv-time', root);
+         ui.timer = element('span', 'pv-timer', time);
+         ui.pause = button('pause', time, function () {
+-            // only the clock stops, the slides keep working (the engine's own button would also pause the show)
+-            if (running()) {
+-                control.reporterTimerAdd = control.reporterTimerFunc(true);
+-                clearInterval(control.reporterTimer);
+-                control.reporterTimer = -1;
+-            } else {
+-                control.reporterTimerLastStart = Date.now();
+-                control.reporterTimer = setInterval(control.reporterTimerFunc, 1000);
+-            }
++            // only the clock stops, the slides keep working
++            if (running()) { before = elapsed(); since = 0; } else since = Date.now();
+             tick();
+         });
+-        button('restart', time, function () { control.reporterTimerAdd = 0; control.reporterTimerLastStart = Date.now(); tick(); });
++        button('restart', time, function () { before = 0; if (running()) since = Date.now(); tick(); });
+         ui.clock = element('span', 'pv-clock', time);
+ 
+         var line = element('div', 'pv-line', root);
+         element('div', 'pv-label', root).textContent = text.next;
+         ui.slide = element('div', 'pv-slide', root);
++        ui.stage = element('div', 'pv-stage', root);
++        ui.canvas = element('canvas', '', ui.stage);
++        ui.dot = element('div', 'pv-dot', ui.stage);
++        ui.dot.hidden = true;
++        ui.finish = element('div', 'pv-finish', ui.stage);
++        ui.finish.textContent = text.end;
++        ui.finish.hidden = true;
++        ui.finish.addEventListener('click', function () { show.OnNextSlide(); });
+         ui.cover = element('div', 'pv-cover', root);
+         ui.cover.hidden = true;
+ 
+@@ -389,15 +481,15 @@
+             openMenu(anchor, function (add) {
+                 add(text.black, function () { setBlank('#000'); }, blank === '#000');
+                 add(text.white, function () { setBlank('#fff'); }, blank === '#fff');
+-                add(text.first, function () { api.DemonstrationGoToSlide(control.DemonstrationManager.GetFirstVisibleSlide()); });
+-                add(text.last, function () { api.DemonstrationGoToSlide(control.DemonstrationManager.GetLastVisibleSlide()); });
+-                add(text.endShow, function () { api.EndDemonstration(); });
++                add(text.first, function () { show.GoToSlide(show.GetFirstVisibleSlide()); });
++                add(text.last, function () { show.GoToSlide(show.GetLastVisibleSlide()); });
++                add(text.endShow, function () { leave(); });
+             });
+         });
+         var nav = element('div', 'pv-nav', tools);
+-        ui.prev = button('prev', nav, function () { api.DemonstrationPrevSlide(); });
++        ui.prev = button('prev', nav, function () { show.OnPrevSlide(); });
+         ui.position = element('span', '', nav);
+-        button('forward', nav, function () { api.DemonstrationNextSlide(); });
++        button('forward', nav, function () { show.OnNextSlide(); });
+         element('div', '', tools);
+ 
+         var side = element('div', 'pv-side', root);
+@@ -432,8 +524,8 @@
+         window.addEventListener('pointerdown', function (e) { if (menu && !menu.contains(e.target) && !menu.anchor.contains(e.target)) closeMenu(); }, true);
+         window.addEventListener('keydown', function (e) {
+             var used = true, key = e.key.toLowerCase(), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+-            if (e.key === 'Escape' && (menu || ui.grid || zoomed || blank)) {
+-                if (menu) closeMenu(); else if (ui.grid) toggleGrid(); else if (zoomed) setZoom(null); else setBlank(blank);
++            if (e.key === 'Escape' && (menu || ui.grid || zoomed || blank || laser)) {
++                if (menu) closeMenu(); else if (ui.grid) toggleGrid(); else if (zoomed) setZoom(null); else if (blank) setBlank(blank); else usePen('laser');
+             } else if (ui.grid || menu) {
+                 // arrows, Enter and Space belong to the focused button; the slides stay where they are
+                 e.stopImmediatePropagation();
+@@ -442,49 +534,45 @@
+             else if (plain && (key === 'w' || key === ',')) setBlank('#fff');
+             else if (plain && key === 'g') toggleGrid();
+             else if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#pv button')) { e.stopImmediatePropagation(); return; }
++            else if (plain) { show.onKeyDownCode(e.keyCode); tick(); }
+             else used = false;
+             if (used) { e.preventDefault(); e.stopImmediatePropagation(); }
+         }, true);
+     };
+-    var start = function () {
++    // The editor window ends the show; it closes this window (Viewport.js).
++    var leave = function () {
++        if (show.Mode) api.EndDemonstration(); else window.close();
++    };
++    var failed = function () {
++        document.body.style.cssText = 'margin:0;padding:48px;font:18px/1.5 "Inter","Segoe UI",system-ui,sans-serif;color:#e3e3e3;background:#1f1f1f';
++        document.body.textContent = text.failed;
++    };
++    try {
++        api = host.editor;
++        control = api.WordControl;
++        show = control.DemonstrationManager;
++        if (!show.Mode) throw new Error('There is no slide show.');
+         build();
+-        // the engine shows the slide only: its thumbnails, notes and button row are replaced
+-        control.setNotesEnable(false);
+-        api.ShowThumbnails(false);
+-        control.m_oDemonstrationDivId.Bounds.SetParams(0, 0, 1000, 1000, false, false, false, false, -1, -1);
+         layout();
+-        api.asc_registerCallback('asc_onDemonstrationSlideChanged', function (index) { update(index); });
+-        window.addEventListener('resize', layout);
+-        window.addEventListener('beforeunload', function () { if (blank) setBlank(blank); if (zoomed) setZoom(null); });
+-        // the show is already running and may be further on
+-        try {
+-            var live = window.opener.editor.WordControl.DemonstrationManager.SlideNum;
+-            if (live > 0 && live !== control.DemonstrationManager.SlideNum) control.DemonstrationManager.GoToSlide(live, true);
+-            // what happened before the engine was ready (presenter-first.js)
+-            var before = window.presenterFirst;
+-            if (before) {
+-                before.end();
+-                if (running()) control.reporterTimerLastStart = before.since;
+-                for (var i = 0; i < before.steps; i++) control.DemonstrationManager.OnNextSlideAnimPlayer();
+-            }
+-        } catch (e) {}
+-        window.presenterViewReady = true;
+-        update(Math.max(0, control.DemonstrationManager.SlideNum || 0));
++        listen();
++        frame();
+         tick();
+         setInterval(tick, 250);
+-        watchPictures();
+-        hideNotices(true);
+-        window.addEventListener('beforeunload', function () { hideNotices(false); });
+-        try {
+-            translateInk(api, 'sendFromReporter', window.opener.editor);
+-            translateInk(window.opener.editor, 'sendToReporter', api);
+-        } catch (e) {}
+-    };
+-    var wait = setInterval(function () {
+-        api = window.editor;
+-        control = api && api.WordControl;
+-        if (!control || !control.m_oDemonstrationDivId || !control.m_oLogicDocument || document.getElementById('loading-mask')) return;
+-        clearInterval(wait);
+-        start();
+-    }, 50);
++        window.addEventListener('resize', layout);
++        var restore = watchPictures();
++        window.addEventListener('pagehide', function () {
++            if (blank) setBlank(blank);
++            if (zoomed) setZoom(null);
++            unwatch();
++            restore();
++            api.asc_StopInkDrawer();
++            show.PointerRemove();
++            // closed by hand
++            if (show.Mode && !window.leaving) api.EndDemonstration();
++        });
++        window.presenterViewReady = true;
++    } catch (e) {
++        console.error(e);
++        failed();
++    }
+ })();
+diff --git a/apps/presentationeditor/main/index.reporter.html b/apps/presentationeditor/main/index.reporter.html
+index 16badb64..424543b4 100644
+--- a/apps/presentationeditor/main/index.reporter.html
++++ b/apps/presentationeditor/main/index.reporter.html
+@@ -1,200 +1,14 @@
+ <!DOCTYPE html>
+-<html style="width:100%; height:100%;overflow: hidden;">
++<!-- Presenter View. The slides, the notes and the engine are those of the editor window, see app/presenter-view.js. -->
++<html>
+ <head>
+     <title>Presenter View</title>
+-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+-    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=IE8"/>
+-    <meta name="description" content="" />
+-    <meta name="keywords" content="" />
+-    <link rel="icon" href="resources/img/favicon.ico" type="image/x-icon" />
+-
+-    <!-- splash -->        
+-
+-    <style>
+-        .theme-dark, .theme-type-dark {
+-            --toolbar-header-presentation: #2a2a2a;
+-            --canvas-background: #666666;
+-            /*--canvas-content-background: #fff;*/
+-            --canvas-page-border: #555;
+-        }
+-
+-        .loadmask {
+-            left: 0;
+-            top: 0;
+-            position: absolute;
+-            height: 100%;
+-            width: 100%;
+-            overflow: hidden;
+-            border: none;
+-            background: #1f1f1f;
+-            background: #1f1f1f;
+-            z-index: 10000;
+-        }
+-
+-        .loadmask > .brendpanel {
+-            width: 100%;
+-            height: 56px;
+-            background: #BE664F;
+-            background: var(--toolbar-header-presentation, #BE664F);
+-        }
+-
+-        .loadmask > .brendpanel > div {
+-            display: flex;
+-            align-items: center;
+-        }
+-
+-        .loadmask > .brendpanel .spacer {
+-            margin-left: auto;
+-        }
+-
+-        .loadmask > .brendpanel .circle {
+-            vertical-align: middle;
+-            width: 20px;
+-            height: 20px;
+-            border-radius: 12px;
+-            margin: 4px 10px;
+-            background: rgba(255, 255, 255, 0.2);
+-        }
+-
+-        .loadmask > .brendpanel .rect {
+-            vertical-align: middle;
+-            width: 50px;
+-            height: 12px;
+-            border-radius: 3px;
+-            margin: 0 10px;
+-            background: rgba(255, 255, 255, 0.2);
+-        }
+-
+-        .loadmask > .placeholder {
+-            display: flex;
+-            flex-direction: column;
+-            min-height: 100%;
+-            margin: 0 100px;
+-        }
+-
+-        .loadmask > .placeholder .slide-h {
+-            display: flex;
+-            flex-direction: column;
+-            justify-content: center;
+-            flex-grow: 1;
+-            max-width: 1350px;
+-            width: 100%;
+-        }
+-        .loadmask > .placeholder .slide-v {
+-            display: flex;
+-            position: relative;
+-            flex-direction: column;
+-            padding-bottom: 80%;
+-        }
+-
+-        .loadmask > .placeholder .slide-container {
+-            position: absolute;
+-            height: 100%;
+-            width: 100%;
+-            background: #fff;
+-            background: var(--canvas-content-background, #fff);
+-            border: 1px solid #ccc;
+-            border: var(--scaled-one-px-value, 1px) solid var(--canvas-page-border, #ccc);
+-
+-            -webkit-animation: flickerAnimation 2s infinite ease-in-out;
+-            -moz-animation: flickerAnimation 2s infinite ease-in-out;
+-            -o-animation: flickerAnimation 2s infinite ease-in-out;
+-            animation: flickerAnimation 2s infinite ease-in-out;
+-        }
+-
+-        .loadmask > .placeholder .slide-container > .line {
+-            height: 20%;
+-            margin: 0 120px;
+-            border-radius: 6px;
+-            background: #f5f5f5;
+-        }
+-
+-        .loadmask > .placeholder .slide-container > .line.empty {
+-            background: transparent;
+-        }
+-
+-        .loadmask > .placeholder .slide-container > .line:nth-child(1) {
+-            height: 30%;
+-            margin: 80px 80px 0;
+-        }
+-
+-        @keyframes flickerAnimation {
+-            0%   { opacity:1; }
+-            50%  { opacity:0.3; }
+-            100% { opacity:1; }
+-        }
+-        @-o-keyframes flickerAnimation{
+-            0%   { opacity:1; }
+-            50%  { opacity:0.3; }
+-            100% { opacity:1; }
+-        }
+-        @-moz-keyframes flickerAnimation{
+-            0%   { opacity:1; }
+-            50%  { opacity:0.3; }
+-            100% { opacity:1; }
+-        }
+-        @-webkit-keyframes flickerAnimation{
+-            0%   { opacity:1; }
+-            50%  { opacity:0.3; }
+-            100% { opacity:1; }
+-        }
+-    </style>
+-
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1" />
++    <style>body { margin: 0; background: #1f1f1f; }</style>
+     <script>
+-        // don't add zoom for mobile devices
+-        // if (!(/android|avantgo|playbook|blackberry|blazer|compal|elaine|fennec|hiptop|iemobile|ip(hone|od|ad)|iris|kindle|lge |maemo|midp|mmp|opera m(ob|in)i|palm( os)?|phone|p(ixi|re)\/|plucker|pocket|psp|symbian|treo|up\.(browser|link)|vodafone|wap|windows (ce|phone)|xda|xiino/i.test(navigator.userAgent || navigator.vendor || window.opera)))
+-            // document.getElementsByTagName('html')[0].setAttribute('style', 'zoom: ' + 1 / (window.devicePixelRatio < 2 ? window.devicePixelRatio : window.devicePixelRatio / 2) + ';');
+-
+-        window.onbeforeunload = function() {
+-            window.postMessage("{ \"reporter_command\" : \"end\" }", "*");
+-        };
+-
+-        var userAgent = navigator.userAgent.toLowerCase(),
+-            check = function(regex){ return regex.test(userAgent); },
+-            stopLoading = false;
+-        if (!check(/opera/) && (check(/msie/) || check(/trident/))) {
+-            var m = /msie (\d+\.\d+)/.exec(userAgent);
+-            if (m && parseFloat(m[1]) < 10.0) {
+-                document.write('<div class="app-error-panel">' +
+-                                '<div class="message-block">' +
+-                                    '<div class="message-inner">' +
+-                                        '<div class="title">Your browser is not supported.</div>' +
+-                                        '<div class="text">Sorry, Presentation Editor is currently only supported in the latest versions of the Chrome, Firefox, Safari or Internet Explorer web browsers.</div>' +
+-                                    '</div>' +
+-                                '</div></div>');
+-                stopLoading = true;
+-            }
+-        }
+-
+-        function getUrlParams() {
+-            var e,
+-                a = /\+/g,  // Regex for replacing addition symbol with a space
+-                r = /([^&=]+)=?([^&]*)/g,
+-                d = function (s) { return decodeURIComponent(s.replace(a, " ")); },
+-                q = window.location.search.substring(1),
+-                urlParams = {};
+-
+-            while (e = r.exec(q))
+-                urlParams[d(e[1])] = d(e[2]);
+-
+-            return urlParams;
+-        }
+-
+-        function encodeUrlParam(str) {
+-            return str.replace(/&/g, '&amp;')
+-                    .replace(/"/g, '&quot;')
+-                    .replace(/'/g, '&#39;')
+-                    .replace(/</g, '&lt;')
+-                    .replace(/>/g, '&gt;');
+-        }
+-
+-        var params = getUrlParams(),
+-            lang = (params["lang"] || 'en').split(/[\-\_]/)[0],
++        var lang = ((/[?&]lang=([a-z]+)/i.exec(location.search) || [])[1] || 'en').toLowerCase(),
+             presenter = 'Presenter View';
+-
+-        window.frameEditorId = params["frameEditorId"];
+-        window.parentOrigin = params["parentOrigin"];
+-
+         if ( lang == 'bg') { presenter = 'Изглед на презентатора';}
+         else if ( lang == 'cs') { presenter = 'Zobrazení přednášejícího';}
+         else if ( lang == 'de') { presenter = 'Referentenansicht';}
+@@ -208,51 +22,8 @@
+         else if ( lang == 'zh') { presenter = '演示者视图';}
+         window.document.title = presenter;
+     </script>
+-
+-    <style>
+-        body {
+-            margin: 0;
+-        }
+-    </style>
+ </head>
+ <body>
+-    <div id="loading-mask" class="loadmask"><div class="placeholder"><div class="slide-h"><div class="slide-v"><div class="slide-container"><div class="line"></div><div class="line empty"></div><div class="line"></div></div></div></div></div></div>
+-
+-    <script>
+-        if (stopLoading) {
+-            document.body.removeChild(document.getElementById('loading-mask'));
+-        }
+-    </script>
+-
+-    <script src="app/presenter-first.js?__inline=true"></script>
+-
+-    <script type="text/javascript" src="../../../vendor/jquery/jquery.min.js"></script>
+-    <script type="text/javascript" src="../../../vendor/xregexp/xregexp-all-min.js"></script>
+-    
+-    <script type="text/javascript" src="../../../../sdkjs/develop/sdkjs/slide/scripts.js"></script>
+-    <script>
+-        window.sdk_scripts.forEach(function(item){
+-            document.write('<script type="text/javascript" src="' + item + '"><\/script>');
+-        });
+-
+-        window.requireTimeourError = function(){
+-            var reqerr;
+-
+-            if ( lang == 'de')      reqerr = 'Die Verbindung ist zu langsam, einige Komponenten konnten nicht geladen werden. Aktualisieren Sie bitte die Seite.';
+-            else if ( lang == 'es') reqerr = 'La conexión es muy lenta, algunos de los componentes no han podido cargar. Por favor recargue la página.';
+-            else if ( lang == 'fr') reqerr = 'La connexion est trop lente, certains des composants n\'ons pas pu être chargé. Veuillez recharger la page.';
+-            else if ( lang == 'ru') reqerr = 'Слишком медленное соединение, не удается загрузить некоторые компоненты. Пожалуйста, обновите страницу.';
+-            else if ( lang == 'tr') reqerr = 'Bağlantı çok yavaş, bileşenlerin bazıları yüklenemedi. Lütfen sayfayı yenileyin.';
+-            else reqerr = 'The connection is too slow, some of the components could not be loaded. Please reload the page.';
+-
+-            return reqerr;
+-        };
+-    </script>
+-
+-    <div id="editor_sdk" style="position: absolute;width: 100%;height: 100%;"></div>
+-
+-    <script data-main="app_dev.reporter" src="../../../vendor/requirejs/require.js"></script>
+-
+     <script src="app/presenter-view.js?__inline=true"></script>
+ </body>
+-</html>
+\ No newline at end of file
++</html>
+diff --git a/apps/presentationeditor/main/index.reporter.html.deploy b/apps/presentationeditor/main/index.reporter.html.deploy
+index 3a0f5a66..424543b4 100644
+--- a/apps/presentationeditor/main/index.reporter.html.deploy
++++ b/apps/presentationeditor/main/index.reporter.html.deploy
+@@ -1,192 +1,14 @@
+ <!DOCTYPE html>
+-<!--
+-  SPDX-FileCopyrightText: Euro-Office contributors
+-  Modified by Euro-Office contributors, see MODIFICATIONS.txt
+--->
+-
+-<html style="width:100%; height:100%;overflow: hidden;">
++<!-- Presenter View. The slides, the notes and the engine are those of the editor window, see app/presenter-view.js. -->
++<html>
+ <head>
+     <title>Presenter View</title>
+-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+-    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=IE8"/>
+-    <meta name="description" content="" />
+-    <meta name="keywords" content="" />
+-    <link rel="icon" href="resources/img/favicon.ico" type="image/x-icon" />
+-
+-    <!-- splash -->        
+-
+-    <style>
+-        .loadmask {
+-            left: 0;
+-            top: 0;
+-            position: absolute;
+-            height: 100%;
+-            width: 100%;
+-            overflow: hidden;
+-            border: none;
+-            background: #1f1f1f;
+-            background: #1f1f1f;
+-            z-index: 10000;
+-        }
+-
+-        .loadmask > .brendpanel {
+-            width: 100%;
+-            height: 56px;
+-            background: #BE664F;
+-            background: var(--toolbar-header-presentation, #BE664F);
+-        }
+-
+-        .loadmask > .brendpanel > div {
+-            display: flex;
+-            align-items: center;
+-        }
+-
+-        .loadmask > .brendpanel .spacer {
+-            margin-left: auto;
+-        }
+-
+-        .loadmask > .brendpanel .circle {
+-            vertical-align: middle;
+-            width: 20px;
+-            height: 20px;
+-            border-radius: 12px;
+-            margin: 4px 10px;
+-            background: rgba(255, 255, 255, 0.2);
+-        }
+-
+-        .loadmask > .brendpanel .rect {
+-            vertical-align: middle;
+-            width: 50px;
+-            height: 12px;
+-            border-radius: 3px;
+-            margin: 0 10px;
+-            background: rgba(255, 255, 255, 0.2);
+-        }
+-
+-        .loadmask > .placeholder {
+-            display: flex;
+-            flex-direction: column;
+-            min-height: 100%;
+-            margin: 0 100px;
+-        }
+-
+-        .loadmask > .placeholder .slide-h {
+-            display: flex;
+-            flex-direction: column;
+-            justify-content: center;
+-            flex-grow: 1;
+-            max-width: 1350px;
+-            width: 100%;
+-        }
+-        .loadmask > .placeholder .slide-v {
+-            display: flex;
+-            position: relative;
+-            flex-direction: column;
+-            padding-bottom: 80%;
+-        }
+-
+-        .loadmask > .placeholder .slide-container {
+-            position: absolute;
+-            height: 100%;
+-            width: 100%;
+-            background: #fff;
+-            background: var(--canvas-content-background, #fff);
+-            border: 1px solid #ccc;
+-            border: var(--scaled-one-px-value, 1px) solid var(--canvas-page-border, #ccc);
+-
+-            -webkit-animation: flickerAnimation 2s infinite ease-in-out;
+-            -moz-animation: flickerAnimation 2s infinite ease-in-out;
+-            -o-animation: flickerAnimation 2s infinite ease-in-out;
+-            animation: flickerAnimation 2s infinite ease-in-out;
+-        }
+-
+-        .loadmask > .placeholder .slide-container > .line {
+-            height: 20%;
+-            margin: 0 120px;
+-            border-radius: 6px;
+-            background: #f5f5f5;
+-        }
+-
+-        .loadmask > .placeholder .slide-container > .line.empty {
+-            background: transparent;
+-        }
+-
+-        .loadmask > .placeholder .slide-container > .line:nth-child(1) {
+-            height: 30%;
+-            margin: 80px 80px 0;
+-        }
+-
+-        @keyframes flickerAnimation {
+-            0%   { opacity:1; }
+-            50%  { opacity:0.3; }
+-            100% { opacity:1; }
+-        }
+-        @-o-keyframes flickerAnimation{
+-            0%   { opacity:1; }
+-            50%  { opacity:0.3; }
+-            100% { opacity:1; }
+-        }
+-        @-moz-keyframes flickerAnimation{
+-            0%   { opacity:1; }
+-            50%  { opacity:0.3; }
+-            100% { opacity:1; }
+-        }
+-        @-webkit-keyframes flickerAnimation{
+-            0%   { opacity:1; }
+-            50%  { opacity:0.3; }
+-            100% { opacity:1; }
+-        }
+-    </style>
+-
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1" />
++    <style>body { margin: 0; background: #1f1f1f; }</style>
+     <script>
+-        // don't add zoom for mobile devices
+-
+-        var userAgent = navigator.userAgent.toLowerCase(),
+-            check = function(regex){ return regex.test(userAgent); },
+-            stopLoading = false;
+-        if (!check(/opera/) && (check(/msie/) || check(/trident/))) {
+-            var m = /msie (\d+\.\d+)/.exec(userAgent);
+-            if (m && parseFloat(m[1]) < 10.0) {
+-                document.write('<div class="app-error-panel">' +
+-                                '<div class="message-block">' +
+-                                    '<div class="message-inner">' +
+-                                        '<div class="title">Your browser is not supported.</div>' +
+-                                        '<div class="text">Sorry, Presentation Editor is currently only supported in the latest versions of the Chrome, Firefox, Safari or Internet Explorer web browsers.</div>' +
+-                                    '</div>' +
+-                                '</div></div>');
+-                stopLoading = true;
+-            }
+-        }
+-
+-        function getUrlParams() {
+-            var e,
+-                a = /\+/g,  // Regex for replacing addition symbol with a space
+-                r = /([^&=]+)=?([^&]*)/g,
+-                d = function (s) { return decodeURIComponent(s.replace(a, " ")); },
+-                q = window.location.search.substring(1),
+-                urlParams = {};
+-
+-            while (e = r.exec(q))
+-                urlParams[d(e[1])] = d(e[2]);
+-
+-            return urlParams;
+-        }
+-
+-        function encodeUrlParam(str) {
+-            return str.replace(/&/g, '&amp;')
+-                    .replace(/"/g, '&quot;')
+-                    .replace(/'/g, '&#39;')
+-                    .replace(/</g, '&lt;')
+-                    .replace(/>/g, '&gt;');
+-        }
+-
+-        var params = getUrlParams(),
+-            lang = (params["lang"] || 'en').split(/[\-\_]/)[0],
++        var lang = ((/[?&]lang=([a-z]+)/i.exec(location.search) || [])[1] || 'en').toLowerCase(),
+             presenter = 'Presenter View';
+-
+-        window.frameEditorId = params["frameEditorId"];
+-        window.parentOrigin = params["parentOrigin"];
+-
+         if ( lang == 'bg') { presenter = 'Изглед на презентатора';}
+         else if ( lang == 'cs') { presenter = 'Zobrazení přednášejícího';}
+         else if ( lang == 'de') { presenter = 'Referentenansicht';}
+@@ -200,57 +22,8 @@
+         else if ( lang == 'zh') { presenter = '演示者视图';}
+         window.document.title = presenter;
+     </script>
+-
+-    <style>
+-        body {
+-            margin: 0;
+-        }
+-    </style>
+ </head>
+ <body>
+-    <div id="loading-mask" class="loadmask"><div class="placeholder"><div class="slide-h"><div class="slide-v"><div class="slide-container"><div class="line"></div><div class="line empty"></div><div class="line"></div></div></div></div></div></div>
+-    <div id="viewport"></div>
+-
+-    <script>
+-        if (stopLoading) {
+-            document.body.removeChild(document.getElementById('loading-mask'));
+-        }
+-    </script>
+-
+-    <script src="app/presenter-first.js?__inline=true"></script>
+-
+-    <script>
+-        window.requireTimeourError = function(){
+-            var reqerr;
+-
+-            if ( lang == 'de')      reqerr = 'Die Verbindung ist zu langsam, einige Komponenten konnten nicht geladen werden. Aktualisieren Sie bitte die Seite.';
+-            else if ( lang == 'es') reqerr = 'La conexión es muy lenta, algunos de los componentes no han podido cargar. Por favor recargue la página.';
+-            else if ( lang == 'fr') reqerr = 'La connexion est trop lente, certains des composants n\'ons pas pu être chargé. Veuillez recharger la page.';
+-            else if ( lang == 'ru') reqerr = 'Слишком медленное соединение, не удается загрузить некоторые компоненты. Пожалуйста, обновите страницу.';
+-            else if ( lang == 'tr') reqerr = 'Bağlantı çok yavaş, bileşenlerin bazıları yüklenemedi. Lütfen sayfayı yenileyin.';
+-            else reqerr = 'The connection is too slow, some of the components could not be loaded. Please reload the page.';
+-
+-            return reqerr;
+-        };
+-
+-        var requireTimeoutID = setTimeout(function(){
+-            window.alert(window.requireTimeourError());
+-            window.location.reload();
+-        }, 30000);
+-
+-        var require = {
+-            waitSeconds: 30,
+-            callback: function(){
+-                clearTimeout(requireTimeoutID);
+-            }
+-        };
+-    </script>
+-
+-    <div id="editor_sdk" style="position: absolute;width: 100%;height: 100%;"></div>
+-
+-    <script src="../../../../sdkjs/common/device_scale.js?__inline=true"></script>
+-    <script data-main="app.reporter" src="../../../vendor/requirejs/require.js"></script>
+-
+     <script src="app/presenter-view.js?__inline=true"></script>
+ </body>
+-</html>
+\ No newline at end of file
++</html>
+diff --git a/apps/presentationeditor/main/locale/de.json b/apps/presentationeditor/main/locale/de.json
+index 5c6f4dd3..033a7912 100644
+--- a/apps/presentationeditor/main/locale/de.json
++++ b/apps/presentationeditor/main/locale/de.json
+@@ -2118,6 +2118,10 @@
+   "PE.Controllers.Toolbar.txtSymbol_zeta": "Zeta",
+   "PE.Controllers.Viewport.textFitPage": "Folie anpassen",
+   "PE.Controllers.Viewport.textFitWidth": "Breite anpassen",
++  "PE.Controllers.Viewport.textDiscard": "Verwerfen",
++  "PE.Controllers.Viewport.textInkTitle": "Freihandanmerkungen",
++  "PE.Controllers.Viewport.textKeep": "Beibehalten",
++  "PE.Controllers.Viewport.textKeepInk": "Möchten Sie Ihre Freihandanmerkungen beibehalten?",
+   "PE.Views.Animation.str0_5": "0,5 s (sehr schnell)",
+   "PE.Views.Animation.str1": "1 s (schnell)",
+   "PE.Views.Animation.str2": "2 s (Normal)",
+diff --git a/apps/presentationeditor/main/locale/en.json b/apps/presentationeditor/main/locale/en.json
+index 5f3a4fc4..b3da3f8c 100644
+--- a/apps/presentationeditor/main/locale/en.json
++++ b/apps/presentationeditor/main/locale/en.json
+@@ -2131,6 +2131,10 @@
+   "PE.Controllers.Toolbar.txtSymbol_zeta": "Zeta",
+   "PE.Controllers.Viewport.textFitPage": "Fit to slide",
+   "PE.Controllers.Viewport.textFitWidth": "Fit to width",
++  "PE.Controllers.Viewport.textDiscard": "Discard",
++  "PE.Controllers.Viewport.textInkTitle": "Ink annotations",
++  "PE.Controllers.Viewport.textKeep": "Keep",
++  "PE.Controllers.Viewport.textKeepInk": "Do you want to keep your ink annotations?",
+   "PE.Views.Animation.str0_5": "0.5 s (Very Fast)",
+   "PE.Views.Animation.str1": "1 s (Fast)",
+   "PE.Views.Animation.str2": "2 s (Medium)",
+diff --git a/apps/presentationeditor/main/locale/es.json b/apps/presentationeditor/main/locale/es.json
+index abe45345..0bac0eb0 100644
+--- a/apps/presentationeditor/main/locale/es.json
++++ b/apps/presentationeditor/main/locale/es.json
+@@ -2118,6 +2118,10 @@
+   "PE.Controllers.Toolbar.txtSymbol_zeta": "Dseda",
+   "PE.Controllers.Viewport.textFitPage": "Ajustar a la diapositiva",
+   "PE.Controllers.Viewport.textFitWidth": "Ajustar al ancho",
++  "PE.Controllers.Viewport.textDiscard": "Descartar",
++  "PE.Controllers.Viewport.textInkTitle": "Anotaciones de lápiz",
++  "PE.Controllers.Viewport.textKeep": "Conservar",
++  "PE.Controllers.Viewport.textKeepInk": "¿Desea conservar las anotaciones de lápiz?",
+   "PE.Views.Animation.str0_5": "0,5 s (muy rápido)",
+   "PE.Views.Animation.str1": "1 s (rápido)",
+   "PE.Views.Animation.str2": "2 s (medio)",
+diff --git a/apps/presentationeditor/main/locale/fr.json b/apps/presentationeditor/main/locale/fr.json
+index e8b4482b..283b299a 100644
+--- a/apps/presentationeditor/main/locale/fr.json
++++ b/apps/presentationeditor/main/locale/fr.json
+@@ -2122,6 +2122,10 @@
+   "PE.Controllers.Toolbar.txtSymbol_zeta": "Zêta",
+   "PE.Controllers.Viewport.textFitPage": "Ajuster à la diapositive",
+   "PE.Controllers.Viewport.textFitWidth": "Ajuster à la largeur",
++  "PE.Controllers.Viewport.textDiscard": "Ignorer",
++  "PE.Controllers.Viewport.textInkTitle": "Annotations manuscrites",
++  "PE.Controllers.Viewport.textKeep": "Conserver",
++  "PE.Controllers.Viewport.textKeepInk": "Voulez-vous conserver vos annotations manuscrites ?",
+   "PE.Views.Animation.str0_5": "0,5 s (très rapide)",
+   "PE.Views.Animation.str1": "1 s (Rapide)",
+   "PE.Views.Animation.str2": "2 s (Moyen)",
+diff --git a/build/scripts/deploy-reporter.js b/build/scripts/deploy-reporter.js
+index ab965681..c6eccf1b 100644
+--- a/build/scripts/deploy-reporter.js
++++ b/build/scripts/deploy-reporter.js
+@@ -54,10 +54,9 @@ const PREAMBLE = [
+     ` */`,
+ ].join('\n');
+ 
+-// app/presenter-first.js and app/presenter-view.js are inlined into index.reporter.html by inline-svgs.js
++// app/presenter-view.js is inlined into index.reporter.html by inline-svgs.js
+ const MAIN  = path.join('apps', 'presentationeditor', 'main');
+-const FILES = [path.join(MAIN, 'app.reporter.js'), path.join(MAIN, 'app', 'presenter-first.js'), path.join(MAIN, 'app', 'presenter-view.js'),
+-    path.join('apps', 'common', 'main', 'lib', 'elixir-localfonts', 'Core.js')]; // loaded by app.reporter.js
++const FILES = [path.join(MAIN, 'app.reporter.js'), path.join(MAIN, 'app', 'presenter-view.js')];
+ 
+ (async () => {
+     for (const file of FILES) {

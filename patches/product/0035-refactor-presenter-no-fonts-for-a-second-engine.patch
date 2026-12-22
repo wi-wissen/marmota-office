@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 18:08:43 +0000
+Subject: [PATCH] refactor(presenter): no fonts for a second engine
+
+---
+ desktop/embedded-fonts.js             | 11 ++++-------
+ desktop/renderer.js                   |  3 ---
+ tests/desktop/embedded-fonts.test.cjs |  3 +--
+ 3 files changed, 5 insertions(+), 12 deletions(-)
+
+diff --git a/desktop/embedded-fonts.js b/desktop/embedded-fonts.js
+index 2ceaf6f..23a51dc 100644
+--- a/desktop/embedded-fonts.js
++++ b/desktop/embedded-fonts.js
+@@ -116,7 +116,7 @@ const EOEmbeddedFonts=(()=>{
+   }
+   return found;
+  }
+- // Hands the fonts to the editor before it opens the document, and keeps them for Presenter View.
++ // Hands the fonts to the editor before it opens the document.
+  function show(win,fonts,decode,families={}){
+   const faces=[],urls=[];
+   for(const font of fonts)for(const face of font.faces){
+@@ -126,12 +126,9 @@ const EOEmbeddedFonts=(()=>{
+    const path=`embedded-font-${faces.length}.ttf`,url=win.URL.createObjectURL(new win.Blob([data]));
+    urls.push(url);faces.push({name:font.name,slot:face.slot,path,url});
+   }
+-  const hand=target=>{
+-   target.AscFonts.g_fontApplication.SetDocumentFontFamilies?.(families);
+-   for(const face of faces)target.AscCommon.g_oDocumentUrls.addImageUrl(face.path,face.url);
+-   target.AscFonts.g_fontApplication.SetDocumentEmbeddedFonts(faces.map(({name,slot,path})=>({name,slot,path})));
+-  };
+-  win.EOEmbeddedFontsHand=hand;hand(win);
++  win.AscFonts.g_fontApplication.SetDocumentFontFamilies?.(families);
++  for(const face of faces)win.AscCommon.g_oDocumentUrls.addImageUrl(face.path,face.url);
++  win.AscFonts.g_fontApplication.SetDocumentEmbeddedFonts(faces.map(({name,slot,path})=>({name,slot,path})));
+  }
+  return {read,write,show,kinds};
+ })();
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 336d6bd..0c61e0d 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -207,9 +207,6 @@ async function drainPending(){
+   finally{pendingRunning=false;if(pendingRequested)setTimeout(drainPending,0)}
+ }
+ 
+-// Presenter View installs the same fonts in its own window.
+-window.EOInstallFonts=installFonts;
+-
+ async function warmEditor() {
+   if(opening||editor||frame||window.EOLocalSession)return false;
+   opening=true;window.EOLocalFailure=null;abort=new AbortController();
+diff --git a/tests/desktop/embedded-fonts.test.cjs b/tests/desktop/embedded-fonts.test.cjs
+index 073d48c..ec3a78c 100644
+--- a/tests/desktop/embedded-fonts.test.cjs
++++ b/tests/desktop/embedded-fonts.test.cjs
+@@ -30,9 +30,8 @@ test('other files stay as they are',async()=>{
+  const odp=zip({mimetype:'application/vnd.oasis.opendocument.presentation'});assert.equal(await Fonts.write(odp,fonts),odp);
+  const broken=source().slice(0,-30);assert.deepEqual(await Fonts.read(broken),[]);
+ });
+-test('only fonts the editor can use are handed over; Presenter View gets the same',()=>{
++test('only fonts the editor can use are handed over',()=>{
+  const ttf=new Uint8Array(16);ttf[1]=1;const given=[],target=()=>({URL:{createObjectURL:()=>'blob:x'},Blob,AscCommon:{g_oDocumentUrls:{addImageUrl:(...a)=>given.push(a)}},AscFonts:{g_fontApplication:{SetDocumentEmbeddedFonts:list=>given.push(list)}}}),win=target();
+  Fonts.show(win,[{name:'A',faces:[{slot:0,data:encode('eot')},{slot:1,data:encode('bad')}]}],data=>{if(data.length===3&&data[0]===98)throw Error('no');return ttf;});
+  const expected=[['embedded-font-0.ttf','blob:x'],[{name:'A',slot:0,path:'embedded-font-0.ttf'}]];assert.deepEqual(given,expected);
+- win.EOEmbeddedFontsHand(target());assert.deepEqual(given,[...expected,...expected]);
+ });
