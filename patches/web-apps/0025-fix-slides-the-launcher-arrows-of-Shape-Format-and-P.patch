@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:42:36 +0000
+Subject: [PATCH] fix(slides): the launcher arrows of Shape Format and Picture
+ Format open the pane
+
+---
+ apps/presentationeditor/main/app/elixir-slide/Ribbon.js | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+index 55ffde63..594a5cd6 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
++++ b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+@@ -325,6 +325,14 @@ define([
+                 case 'drawing':
+                     this.rightPanel(Asc.c_oAscTypeSelectElement.Shape);
+                     break;
++                case 'shape':
++                case 'shapesize':
++                    this.rightPanel(Asc.c_oAscTypeSelectElement.Shape);
++                    break;
++                case 'picture':
++                case 'picturesize':
++                    this.rightPanel(Asc.c_oAscTypeSelectElement.Image);
++                    break;
+                 case 'transition':
+                     tb.setTab('transit');
+                     break;
