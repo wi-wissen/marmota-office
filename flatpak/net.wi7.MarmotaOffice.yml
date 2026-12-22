@@ -29,6 +29,8 @@ finish-args:
   - --filesystem=xdg-download
   # A leaked ELECTRON_RUN_AS_NODE would start plain Node instead of the app.
   - --unset-env=ELECTRON_RUN_AS_NODE
+  # The font of the desktop for menus and buttons, see fonts.conf.
+  - --env=FONTCONFIG_FILE=/app/etc/fonts/marmota.conf
 modules:
   - name: marmota-office
     buildsystem: simple
