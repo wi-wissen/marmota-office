@@ -1,7 +1,9 @@
-# Push a tag such as v0.1.0 (the version of version.json) to build and publish a release.
-# A version with a suffix, such as v0.1.0-rc.1 (build 1), becomes a pre-release and is not reported to FlatPark.
+# Start it by hand (Actions > Release > Run workflow) or push a tag: builds and publishes the version of
+# version.json. A version with a suffix, such as 0.1.0-rc.1 (build 1), becomes a pre-release and is not
+# reported to FlatPark.
 name: Release
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 permissions:
@@ -9,14 +11,24 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: test "v$(jq -r .version version.json)" = "$GITHUB_REF_NAME"
+      - id: version
+        run: |
+          tag="v$(jq -r .version version.json)"
+          case "$GITHUB_REF" in
+            refs/tags/*) test "$tag" = "$GITHUB_REF_NAME" ;;
+            *) if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$tag is already published: raise the version in version.json"; exit 1; fi ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: '${{ github.token }}' }
   build:
     needs: check
     uses: ./.github/workflows/build.yml
   publish:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -25,12 +37,12 @@ jobs:
         with: { pattern: Marmota-Office-*, path: files, merge-multiple: true }
       - run: |
           cd files && ls -l && sha256sum * > SHA256SUMS
-          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag $kind --title "Marmota Office ${GITHUB_REF_NAME#v}" --generate-notes *
-        env: { GH_TOKEN: '${{ github.token }}' }
+          case "$TAG" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" $kind --title "Marmota Office ${TAG#v}" --generate-notes *
+        env: { GH_TOKEN: '${{ github.token }}', TAG: '${{ needs.check.outputs.tag }}' }
   flatpark: # tells FlatPark at once; without it the update waits for their check, twice a day
-    needs: publish
-    if: ${{ !contains(github.ref_name, '-') }}
+    needs: [check, publish]
+    if: ${{ !contains(needs.check.outputs.tag, '-') }}
     runs-on: ubuntu-latest
     permissions: {}
     continue-on-error: true
@@ -38,4 +50,4 @@ jobs:
       - uses: flatpark/publish-action@b67fca1b80b095541bc011967e0a35292bed14d8 # v1
         with:
           app-id: io.github.wi_wissen.MarmotaOffice
-          tag: ${{ github.ref_name }}
+          tag: ${{ needs.check.outputs.tag }}
