@@ -138,6 +138,24 @@ def patience(file):
     file.write_text(text, 'utf8', newline='')
 
 
+def converter(assets):
+    """The converter lacks the part that reads HEIF pictures. It asks this part about every picture it does not know, such
+    as the SVG that is shown in place of an EMF, and gave up: a document with an EMF picture could not be saved at all."""
+    for file in assets.glob('sdkjs/common/wasm-convert/runtime/*/x2t.js'):
+        text = file.read_text('utf8')
+        text, n = re.subn(r'abort\("missing function: heif_check_filetype"\)', 'return 0', text)  # heif_filetype_no
+        assert n == 1, (file, n)
+        file.write_text(text, 'utf8', newline='')
+        manifest = file.with_name('manifest.json')
+        info = json.loads(manifest.read_text('utf8'))
+        for name in ('x2t.js.br', 'x2t.js.gz'):  # for web servers; the app reads the plain file
+            file.with_name(name).unlink()
+            del info['artifacts'][name]
+        data = file.read_bytes()
+        info['artifacts']['x2t.js'] = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+        manifest.write_text(json.dumps(info, sort_keys=True, indent=2) + '\n', 'utf8')
+
+
 def associations(folder):
     """File types on Windows. Templates get their own icon; the name is the class in the registry."""
     kinds = (('documents', 'Text Document', 'docx doc docm odt rtf'), ('documents-template', 'Text Template', 'dotx'),
@@ -225,6 +243,7 @@ def app(folder, built, repo):
     paper(assets)
     spelling(assets / 'sdkjs/common/spell/spell/spell.js')
     patience(assets / 'sdkjs/common/clientpdf/wasm-pdf.js')
+    converter(assets)
     for system in ('gnome', 'windows'):  # the lists of recent files
         target = assets / 'desktop-home/files' / system
         target.mkdir(parents=True, exist_ok=True)
