@@ -18,8 +18,9 @@ finish-args:
   - --socket=pulseaudio
   # Printing.
   - --socket=cups
-  # Only for what the user sets up or asks for: an AI service with their own access, looking for a new
-  # version. The app contacts nobody by itself; the editors cannot load anything from the network.
+  # Only for what the user sets up or asks for: an AI service with their own access, playing a YouTube
+  # video on a slide, looking for a new version. The app contacts nobody by itself; the editors can load
+  # nothing from the network but that video and its preview picture.
   - --share=network
   # Files opened from the file manager or a file dialog arrive through the portal wherever they are.
   # The two usual folders let the app also reopen recent files, replace a file safely while saving
