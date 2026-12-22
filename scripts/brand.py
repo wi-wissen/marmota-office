@@ -153,6 +153,8 @@ def app(folder, built, repo):
         shutil.copyfile(source, target)
     for file in [*(assets / 'web-apps').rglob('locale/*.json'), *(assets / 'desktop-home').rglob('*.json'), *(assets / 'desktop-home').rglob('*.js')]:
         edit(file, rename)
+        if file.name == 'de.json':  # "Save As" is "Speichern unter" in German
+            edit(file, lambda text: re.sub(r'(?<=peichern )als(?= ?\.\.\.|["\\])', 'unter', text))
     for file in assets.glob('sdkjs/*/sdk-all*.js'): scrollbars(file)
     spelling(assets / 'sdkjs/common/spell/spell/spell.js')
     for system in ('gnome', 'windows'):  # the lists of recent files

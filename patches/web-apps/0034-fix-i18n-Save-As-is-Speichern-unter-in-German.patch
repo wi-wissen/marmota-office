@@ -1,0 +1,227 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:46:52 +0000
+Subject: [PATCH] fix(i18n): Save As is "Speichern unter" in German
+
+---
+ apps/documenteditor/main/locale/de.json     | 10 +++++-----
+ apps/pdfeditor/main/locale/de.json          | 12 ++++++------
+ apps/presentationeditor/main/locale/de.json | 10 +++++-----
+ apps/spreadsheeteditor/main/locale/de.json  |  8 ++++----
+ apps/visioeditor/main/locale/de.json        | 10 +++++-----
+ 5 files changed, 25 insertions(+), 25 deletions(-)
+
+diff --git a/apps/documenteditor/main/locale/de.json b/apps/documenteditor/main/locale/de.json
+index 877bd477..b2393eed 100644
+--- a/apps/documenteditor/main/locale/de.json
++++ b/apps/documenteditor/main/locale/de.json
+@@ -1329,7 +1329,7 @@
+   "DE.Controllers.Main.errorDefaultMessage": "Fehlercode: %1",
+   "DE.Controllers.Main.errorDirectUrl": "Bitte überprüfen Sie den Link zum Dokument.<br>Dieser Link muss ein direkter Link zu der Datei zum Herunterladen sein.",
+   "DE.Controllers.Main.errorEditingDownloadas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option 'Herunterladen als', um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+-  "DE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern als ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
++  "DE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern unter ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+   "DE.Controllers.Main.errorEditProtectedRange": "Sie dürfen diese Auswahl nicht bearbeiten, da sie geschützt ist.",
+   "DE.Controllers.Main.errorEmailClient": "Es wurde kein E-Mail-Client gefunden.",
+   "DE.Controllers.Main.errorEmptyTOC": "Beginnen Sie die Erstellung eines Inhaltsverzeichnisses, indem Sie eine Überschriftenvorlage aus der Galerie von Stilen auf den ausgewählten Text anwenden.",
+@@ -2687,9 +2687,9 @@
+   "DE.Views.FileMenu.btnRenameCaption": "Umbenennen",
+   "DE.Views.FileMenu.btnReturnCaption": "Zurück zu dem Dokument",
+   "DE.Views.FileMenu.btnRightsCaption": "Zugriffsrechte",
+-  "DE.Views.FileMenu.btnSaveAsCaption": "Speichern als",
++  "DE.Views.FileMenu.btnSaveAsCaption": "Speichern unter",
+   "DE.Views.FileMenu.btnSaveCaption": "Speichern",
+-  "DE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern als",
++  "DE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern unter",
+   "DE.Views.FileMenu.btnSettingsCaption": "Erweiterte Einstellungen",
+   "DE.Views.FileMenu.btnSuggestCaption": "Eine Funktion vorschlagen",
+   "DE.Views.FileMenu.btnSwitchToMobileCaption": "In den Mobilmodus wechseln",
+@@ -2835,7 +2835,7 @@
+   "DE.Views.FileMenuPanels.Settings.txtWin": "wie Windows",
+   "DE.Views.FileMenuPanels.Settings.txtWorkspace": "Arbeitsbereich",
+   "DE.Views.FileMenuPanels.ViewSaveAs.textDownloadAs": "Herunterladen als",
+-  "DE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern als",
++  "DE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern unter",
+   "DE.Views.FormSettings.textAddRole": "Empfänger hinzufügen",
+   "DE.Views.FormSettings.textAlways": "Immer",
+   "DE.Views.FormSettings.textAnyone": "Alle",
+@@ -2920,7 +2920,7 @@
+   "DE.Views.FormsTab.capBtnPrev": "Vorheriges Feld",
+   "DE.Views.FormsTab.capBtnRadioBox": "Radiobutton",
+   "DE.Views.FormsTab.capBtnSaveForm": "Als pdf speichern",
+-  "DE.Views.FormsTab.capBtnSaveFormDesktop": "Speichern als...",
++  "DE.Views.FormsTab.capBtnSaveFormDesktop": "Speichern unter...",
+   "DE.Views.FormsTab.capBtnSignature": "Signatur",
+   "DE.Views.FormsTab.capBtnSubmit": "Ausfüllen & Absenden",
+   "DE.Views.FormsTab.capBtnText": "Textfeld",
+diff --git a/apps/pdfeditor/main/locale/de.json b/apps/pdfeditor/main/locale/de.json
+index f3b40a76..647ce86e 100644
+--- a/apps/pdfeditor/main/locale/de.json
++++ b/apps/pdfeditor/main/locale/de.json
+@@ -1481,7 +1481,7 @@
+   "PDFE.Controllers.Main.errorDefaultMessage": "Fehlercode: %1",
+   "PDFE.Controllers.Main.errorDirectUrl": "Bitte überprüfen Sie den Link zum Dokument.<br>Dieser Link muss ein direkter Link zu der Datei zum Herunterladen sein.",
+   "PDFE.Controllers.Main.errorEditingDownloadas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option 'Herunterladen als', um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+-  "PDFE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern als ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
++  "PDFE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern unter ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+   "PDFE.Controllers.Main.errorEmailClient": "Es wurde kein E-Mail-Client gefunden.",
+   "PDFE.Controllers.Main.errorFilePassProtect": "Das Dokument ist kennwortgeschützt und kann nicht geöffnet werden.",
+   "PDFE.Controllers.Main.errorFileSizeExceed": "Die Dateigröße überschreitet die für Ihren Server festgelegte Einschränkung.<br>Weitere Informationen können Sie von Ihrem Document Server-Administrator erhalten.",
+@@ -2059,9 +2059,9 @@
+   "PDFE.Views.FileMenu.btnRenameCaption": "Umbenennen",
+   "PDFE.Views.FileMenu.btnReturnCaption": "Zurück zum Dokument",
+   "PDFE.Views.FileMenu.btnRightsCaption": "Zugriffsrechte",
+-  "PDFE.Views.FileMenu.btnSaveAsCaption": "Speichern als",
++  "PDFE.Views.FileMenu.btnSaveAsCaption": "Speichern unter",
+   "PDFE.Views.FileMenu.btnSaveCaption": "Speichern",
+-  "PDFE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern als",
++  "PDFE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern unter",
+   "PDFE.Views.FileMenu.btnSettingsCaption": "Erweiterte Einstellungen",
+   "PDFE.Views.FileMenu.btnSuggestCaption": "Eine Funktion vorschlagen",
+   "PDFE.Views.FileMenu.btnSwitchToMobileCaption": "In den Mobilmodus wechseln",
+@@ -2173,7 +2173,7 @@
+   "PDFE.Views.FileMenuPanels.Settings.txtWorkspace": "Arbeitsbereich",
+   "PDFE.Views.FileMenuPanels.txtCustomizeQuickAccess": "Schnellzugriff anpassen",
+   "PDFE.Views.FileMenuPanels.ViewSaveAs.textDownloadAs": "Herunterladen als",
+-  "PDFE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern als",
++  "PDFE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern unter",
+   "PDFE.Views.FormatSettingsDialog.textAfter": "Nachher ohne Leerzeichen",
+   "PDFE.Views.FormatSettingsDialog.textAfterSpace": "Nachher mit Leerzeichen",
+   "PDFE.Views.FormatSettingsDialog.textBefore": "Vorher ohne Leerzeichen",
+@@ -2910,7 +2910,7 @@
+   "PDFE.Views.Toolbar.capBtnRotate": "Drehen",
+   "PDFE.Views.Toolbar.capBtnRotatePage": "Seite drehen",
+   "PDFE.Views.Toolbar.capBtnSaveForm": "Als PDF speichern",
+-  "PDFE.Views.Toolbar.capBtnSaveFormDesktop": "Speichern als...",
++  "PDFE.Views.Toolbar.capBtnSaveFormDesktop": "Speichern unter...",
+   "PDFE.Views.Toolbar.capBtnSelect": "Auswählen",
+   "PDFE.Views.Toolbar.capBtnShowComments": "Kommentare anzeigen",
+   "PDFE.Views.Toolbar.capBtnStamp": "Stempel",
+@@ -3077,7 +3077,7 @@
+   "PDFE.Views.ViewTab.tipHeadings": "Überschriften",
+   "PDFE.Views.ViewTab.tipInterfaceTheme": "Thema der Benutzeroberfläche",
+   "PDFE.Views.ViewTab.tipRecognize": "Text bearbeiten",
+-  "PDFE.Controllers.Main.errorFileNotAssembled": "Diese Datei wurde aus einer Sicherungskopie auf dem Server geöffnet und ist nicht im Speicher abgelegt.<br>Verwenden Sie die Option \"Speichern als ...\", um sie auf einem Laufwerk zu speichern.",
++  "PDFE.Controllers.Main.errorFileNotAssembled": "Diese Datei wurde aus einer Sicherungskopie auf dem Server geöffnet und ist nicht im Speicher abgelegt.<br>Verwenden Sie die Option \"Speichern unter ...\", um sie auf einem Laufwerk zu speichern.",
+   "PDFE.Controllers.Main.errorForcedViewMode": "Diese Datei ist im Ansichtsmodus geöffnet.<br>Die Datei ist für die Bearbeitung gesperrt oder Ihre Zugriffsrechte erlauben keine Bearbeitung.",
+   "PDFE.Controllers.Toolbar.helpCreateLink": "Fügen Sie ganz einfach Links zu einer externen Ressource oder zu einer Seite in der aktuellen Datei hinzu.",
+   "PDFE.Controllers.Toolbar.helpCreateLinkHeader": "Links erstellen und bearbeiten"
+diff --git a/apps/presentationeditor/main/locale/de.json b/apps/presentationeditor/main/locale/de.json
+index fa1c6d10..5c6f4dd3 100644
+--- a/apps/presentationeditor/main/locale/de.json
++++ b/apps/presentationeditor/main/locale/de.json
+@@ -1359,7 +1359,7 @@
+   "PE.Controllers.Main.errorDefaultMessage": "Fehlercode: %1",
+   "PE.Controllers.Main.errorDirectUrl": "Bitte überprüfen Sie den Link zum Dokument.<br>Dieser Link muss ein direkter Link zu der Datei zum Herunterladen sein.",
+   "PE.Controllers.Main.errorEditingDownloadas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option 'Herunterladen als', um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+-  "PE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern als ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
++  "PE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern unter ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+   "PE.Controllers.Main.errorEmailClient": "Es wurde kein E-Mail-Client gefunden.",
+   "PE.Controllers.Main.errorFilePassProtect": "Das Dokument ist kennwortgeschützt und kann nicht geöffnet werden.",
+   "PE.Controllers.Main.errorFileSizeExceed": "Die Dateigröße überschreitet die für Ihren Server festgelegte Einschränkung.<br>Weitere Informationen können Sie von Ihrem Document Server-Administrator erhalten.",
+@@ -2603,9 +2603,9 @@
+   "PE.Views.FileMenu.btnRenameCaption": "Umbenennen",
+   "PE.Views.FileMenu.btnReturnCaption": "Zurück zur Präsentation",
+   "PE.Views.FileMenu.btnRightsCaption": "Zugriffsrechte",
+-  "PE.Views.FileMenu.btnSaveAsCaption": "Speichern als",
++  "PE.Views.FileMenu.btnSaveAsCaption": "Speichern unter",
+   "PE.Views.FileMenu.btnSaveCaption": "Speichern",
+-  "PE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern als",
++  "PE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern unter",
+   "PE.Views.FileMenu.btnSettingsCaption": "Erweiterte Einstellungen",
+   "PE.Views.FileMenu.btnSuggestCaption": "Eine Funktion vorschlagen",
+   "PE.Views.FileMenu.btnSwitchToMobileCaption": "In den Mobilmodus wechseln",
+@@ -2719,7 +2719,7 @@
+   "PE.Views.FileMenuPanels.Settings.txtWin": "wie Windows",
+   "PE.Views.FileMenuPanels.Settings.txtWorkspace": "Arbeitsbereich",
+   "PE.Views.FileMenuPanels.ViewSaveAs.textDownloadAs": "Herunterladen als",
+-  "PE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern als",
++  "PE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern unter",
+   "PE.Views.GridSettings.textCm": "cm",
+   "PE.Views.GridSettings.textCustom": "Einstellbar",
+   "PE.Views.GridSettings.textSpacing": "Abstand",
+@@ -3570,7 +3570,7 @@
+   "Common.Views.SmartPickerMenu.txtAnyLink": "Beliebiger Link",
+   "Common.Views.SmartPickerMenu.txtNoResults": "Kein Vorschlag gefunden",
+   "Common.Views.SmartPickerMenu.txtOpenFailed": "Smart Picker konnte nicht geöffnet werden.",
+-  "PE.Controllers.Main.errorFileNotAssembled": "Diese Datei wurde aus einer Sicherungskopie auf dem Server geöffnet und ist nicht im Speicher abgelegt.<br>Verwenden Sie die Option \"Speichern als...\", um sie auf einem Laufwerk zu speichern.",
++  "PE.Controllers.Main.errorFileNotAssembled": "Diese Datei wurde aus einer Sicherungskopie auf dem Server geöffnet und ist nicht im Speicher abgelegt.<br>Verwenden Sie die Option \"Speichern unter...\", um sie auf einem Laufwerk zu speichern.",
+   "PE.Controllers.Main.errorForcedViewMode": "Diese Datei ist im Ansichtsmodus geöffnet.<br>Die Datei ist für die Bearbeitung gesperrt oder Ihre Zugriffsrechte erlauben keine Bearbeitung.",
+   "PE.Controllers.Toolbar.helpGifPlayback": "Erwecken Sie Ihre Folien zum Leben, indem Sie GIF-Animationen in der Bildschirmpräsentation abspielen.",
+   "PE.Controllers.Toolbar.helpGifPlaybackHeader": "GIF-Wiedergabe in der Bildschirmpräsentation",
+diff --git a/apps/spreadsheeteditor/main/locale/de.json b/apps/spreadsheeteditor/main/locale/de.json
+index dad4f241..e82e0d5e 100644
+--- a/apps/spreadsheeteditor/main/locale/de.json
++++ b/apps/spreadsheeteditor/main/locale/de.json
+@@ -1549,7 +1549,7 @@
+   "SSE.Controllers.Main.errorDependentsNoFormulas": "Der Befehl „Abhängige Elemente verfolgen“ hat keine Formeln gefunden, die auf die aktive Zelle verweisen.",
+   "SSE.Controllers.Main.errorDirectUrl": "Bitte überprüfen Sie den Link zum Dokument.<br>Dieser Link muss ein direkter Link zu der Datei zum Herunterladen sein.",
+   "SSE.Controllers.Main.errorEditingDownloadas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option 'Herunterladen als', um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+-  "SSE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern als ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
++  "SSE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern unter ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+   "SSE.Controllers.Main.errorEditView": "Die aktuelle Tabellenansicht sind schreibgeschützt und die neuen können nicht erstellt werden, weil manche Ansichten bearbeitet werden.",
+   "SSE.Controllers.Main.errorEmailClient": "Es wurde kein E-Mail-Client gefunden.",
+   "SSE.Controllers.Main.errorFilePassProtect": "Das Dokument ist kennwortgeschützt und kann nicht geöffnet werden.",
+@@ -3266,9 +3266,9 @@
+   "SSE.Views.FileMenu.btnRenameCaption": "Umbenennen",
+   "SSE.Views.FileMenu.btnReturnCaption": "Zurück zur Tabelle",
+   "SSE.Views.FileMenu.btnRightsCaption": "Zugriffsrechte",
+-  "SSE.Views.FileMenu.btnSaveAsCaption": "Speichern als",
++  "SSE.Views.FileMenu.btnSaveAsCaption": "Speichern unter",
+   "SSE.Views.FileMenu.btnSaveCaption": "Speichern",
+-  "SSE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern als",
++  "SSE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern unter",
+   "SSE.Views.FileMenu.btnSettingsCaption": "Erweiterte Einstellungen",
+   "SSE.Views.FileMenu.btnSuggestCaption": "Eine Funktion vorschlagen",
+   "SSE.Views.FileMenu.btnSwitchToMobileCaption": "In den Mobilmodus wechseln",
+@@ -3439,7 +3439,7 @@
+   "SSE.Views.FileMenuPanels.Settings.strKeyboardShortcuts": "Tastenkombinationen",
+   "SSE.Views.FileMenuPanels.Settings.txtCustomize": "Anpassen",
+   "SSE.Views.FileMenuPanels.ViewSaveAs.textDownloadAs": "Herunterladen als",
+-  "SSE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern als",
++  "SSE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern unter",
+   "SSE.Views.FillSeriesDialog.textAuto": "Automatisches Ausfüllen",
+   "SSE.Views.FillSeriesDialog.textCols": "Spalten",
+   "SSE.Views.FillSeriesDialog.textDate": "Datum",
+diff --git a/apps/visioeditor/main/locale/de.json b/apps/visioeditor/main/locale/de.json
+index ee04fc15..e02661cf 100644
+--- a/apps/visioeditor/main/locale/de.json
++++ b/apps/visioeditor/main/locale/de.json
+@@ -213,7 +213,7 @@
+   "VE.Controllers.Main.errorDefaultMessage": "Fehlercode: %1",
+   "VE.Controllers.Main.errorDirectUrl": "Bitte prüfen Sie den Link zum Dokument.<br>Dieser Link muss ein direkter Link zur herunterzuladenden Datei sein.",
+   "VE.Controllers.Main.errorEditingDownloadas": "Bei der Arbeit mit der Datei ist ein Fehler aufgetreten.<br>Verwenden Sie die Option 'Herunterladen als', um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+-  "VE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern als ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
++  "VE.Controllers.Main.errorEditingSaveas": "Bei der Arbeit mit dem Dokument ist ein Fehler aufgetreten. <br> Verwenden Sie die Option \"Speichern unter ...\", um die Sicherungskopie der Datei auf der Festplatte Ihres Computers zu speichern.",
+   "VE.Controllers.Main.errorEmailClient": "Es wurde kein E-Mail-Client gefunden.",
+   "VE.Controllers.Main.errorFilePassProtect": "Das Dokument ist kennwortgeschützt und kann nicht geöffnet werden.",
+   "VE.Controllers.Main.errorFileSizeExceed": "Die Dateigröße überschreitet die für Ihren Server festgelegte Einschränkung.<br>Weitere Informationen können Sie von Ihrem Document Server-Administrator erhalten.",
+@@ -353,8 +353,8 @@
+   "VE.Views.FileMenu.btnRenameCaption": "Umbenennen",
+   "VE.Views.FileMenu.btnReturnCaption": "Zurück zum Dokument",
+   "VE.Views.FileMenu.btnRightsCaption": "Zugriffsrechte",
+-  "VE.Views.FileMenu.btnSaveAsCaption": "Speichern als",
+-  "VE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern als",
++  "VE.Views.FileMenu.btnSaveAsCaption": "Speichern unter",
++  "VE.Views.FileMenu.btnSaveCopyAsCaption": "Kopie speichern unter",
+   "VE.Views.FileMenu.btnSettingsCaption": "Erweiterte Einstellungen",
+   "VE.Views.FileMenu.btnSuggestCaption": "Eine Funktion vorschlagen",
+   "VE.Views.FileMenu.btnSwitchToMobileCaption": "In den Mobilmodus wechseln",
+@@ -412,7 +412,7 @@
+   "VE.Views.FileMenuPanels.Settings.txtWin": "wie Windows",
+   "VE.Views.FileMenuPanels.Settings.txtWorkspace": "Arbeitsbereich",
+   "VE.Views.FileMenuPanels.ViewSaveAs.textDownloadAs": "Herunterladen als",
+-  "VE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern als",
++  "VE.Views.FileMenuPanels.ViewSaveCopy.textSaveCopyAs": "Kopie speichern unter",
+   "VE.Views.LeftMenu.ariaLeftMenu": "Linkes Menü",
+   "VE.Views.LeftMenu.tipAbout": "Über das Produkt",
+   "VE.Views.LeftMenu.tipChat": "Chat",
+@@ -478,7 +478,7 @@
+   "VE.Views.ViewTab.tipFitPage": "Seite anpassen",
+   "VE.Views.ViewTab.tipFitWidth": "Breite anpassen",
+   "VE.Views.ViewTab.tipInterfaceTheme": "Thema der Benutzeroberfläche",
+-  "VE.Controllers.Main.errorFileNotAssembled": "Diese Datei wurde aus einer Sicherungskopie auf dem Server geöffnet und ist nicht im Speicher abgelegt.<br>Verwenden Sie die Option \"Speichern als...\", um sie auf einem Laufwerk zu speichern.",
++  "VE.Controllers.Main.errorFileNotAssembled": "Diese Datei wurde aus einer Sicherungskopie auf dem Server geöffnet und ist nicht im Speicher abgelegt.<br>Verwenden Sie die Option \"Speichern unter...\", um sie auf einem Laufwerk zu speichern.",
+   "VE.Controllers.Main.errorForcedViewMode": "Diese Datei ist im Ansichtsmodus geöffnet.<br>Die Datei ist für die Bearbeitung gesperrt oder Ihre Zugriffsrechte erlauben keine Bearbeitung.",
+   "VE.Views.DocumentHolder.txtCannotOpenLink": "Der Linkverweis existiert nicht. Bitte korrigieren Sie das Link oder löschen Sie es. "
+ }
