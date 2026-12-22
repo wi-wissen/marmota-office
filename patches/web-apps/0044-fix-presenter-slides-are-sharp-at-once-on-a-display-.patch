@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 19:50:54 +0000
+Subject: [PATCH] fix(presenter): slides are sharp at once on a display with
+ more pixels
+
+---
+ .../main/app/presenter-view.js                | 19 ++++++++++++++-----
+ 1 file changed, 14 insertions(+), 5 deletions(-)
+
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+index 04189bab..edb6057c 100644
+--- a/apps/presentationeditor/main/app/presenter-view.js
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -165,7 +165,7 @@
+ 
+     // ---- the current slide ----------------------------------------------------------------------------
+     // A copy of what the engine draws for the audience, with every step of an animation or transition.
+-    var dirty = true, still = 0, watched = null;
++    var dirty = true, still = 0, changed = 0, watched = null;
+     var watch = function (canvas) {
+         var pen = canvas.getContext('2d');
+         watched = canvas;
+@@ -191,13 +191,14 @@
+     // again in the size of this window.
+     var sharpen = function () {
+         var player = show.GetCurrentAnimPlayer();
+-        if (!player || show.Transition.Rect.w > ui.canvas.width * .8) return;
++        if (!player || !player.isStarted() || show.Transition.Rect.w > ui.canvas.width * .8) return false;
+         var sheet = host.document.createElement('canvas');
+         sheet.width = ui.canvas.width;
+         sheet.height = ui.canvas.height;
+         player.drawFrame(sheet, { x: 0, y: 0, w: sheet.width, h: sheet.height });
+         ui.canvas.getContext('2d').drawImage(sheet, 0, 0);
+         if (media) media.paint(ui.canvas.getContext('2d'), sheet.width, sheet.height);
++        return true;
+     };
+     var frame = function () {
+         requestAnimationFrame(frame);
+@@ -205,16 +206,24 @@
+         if (watched !== show.Canvas) { unwatch(); watch(show.Canvas); dirty = true; }
+         var moving = show.Transition.IsPlaying();
+         if (show.SlideNum !== current) { update(show.SlideNum); dirty = true; }
++        var playing = null;
+         if (media) {
+             // the controls stay as long as something plays or is paused
+-            var playing = media.current();
++            playing = media.current();
+             if (playing && !mediaBar.drawing) mediaBar.show(playing);
+             if (media.moving() || playing !== played) dirty = true;
+             if (!playing && played) mediaBar.hide();
+             played = playing;
+         }
+-        if (dirty || moving) { copy(); dirty = moving; still = performance.now(); }
+-        else if (still && performance.now() - still > 250) { still = 0; sharpen(); }
++        var now = performance.now();
++        if (dirty || moving) {
++            // a single change, such as the next slide, appears sharp at once; what moves is copied until it stops
++            var alone = !moving && !playing && now - changed > 150 && show.SlideNum < count;
++            still = alone && sharpen() ? 0 : now;
++            if (still) copy();
++            dirty = moving;
++            changed = now;
++        } else if (still && now - still > 60) { still = 0; sharpen(); }
+     };
+ 
+     // Pointer: the engine gets the event at the same place of its own picture.
