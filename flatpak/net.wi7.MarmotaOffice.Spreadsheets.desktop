@@ -16,7 +16,14 @@ Keywords[fr]=tableur;tableau;classeur;feuille de calcul;formule;graphique;bureau
 Exec=marmota-office --app=spreadsheets %F
 Icon=net.wi7.MarmotaOffice.Spreadsheets
 Terminal=false
+Actions=new;
 StartupNotify=true
 StartupWMClass=net.wi7.MarmotaOffice.Spreadsheets
 Categories=Office;Spreadsheet;
 MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.spreadsheetml.template;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.ms-excel;application/vnd.oasis.opendocument.spreadsheet;text/csv;
+
+[Desktop Action new]
+Name=New Spreadsheet
+Name[de]=Neue Tabelle
+Name[fr]=Nouveau classeur
+Exec=marmota-office --app=spreadsheets

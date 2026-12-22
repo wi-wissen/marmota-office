@@ -1,0 +1,354 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 14:07:12 +0000
+Subject: [PATCH] feat(desktop): jump list, real folder of portal files, the
+ print panel's choices reach the printer, A4 for empty documents
+
+---
+ desktop/jump-list.cjs                   | 49 +++++++++++++++++++++++++
+ desktop/main.cjs                        | 20 +++++++---
+ desktop/preload.cjs                     |  2 +-
+ desktop/printing.cjs                    | 14 +++++--
+ desktop/recent-files.cjs                | 16 +++++++-
+ desktop/renderer.js                     |  6 ++-
+ desktop/safety-log.cjs                  |  2 +-
+ tests/desktop/jump-list.test.cjs        | 34 +++++++++++++++++
+ tests/desktop/printing.test.cjs         |  9 +++++
+ tests/desktop/recent-portal.test.cjs    | 11 ++++++
+ tests/desktop/system-open-home.test.cjs |  2 +-
+ 11 files changed, 151 insertions(+), 14 deletions(-)
+ create mode 100644 desktop/jump-list.cjs
+ create mode 100644 tests/desktop/jump-list.test.cjs
+ create mode 100644 tests/desktop/recent-portal.test.cjs
+
+diff --git a/desktop/jump-list.cjs b/desktop/jump-list.cjs
+new file mode 100644
+index 0000000..200cd1c
+--- /dev/null
++++ b/desktop/jump-list.cjs
+@@ -0,0 +1,49 @@
++/* SPDX-FileCopyrightText: 2026 Marmota Office contributors */
++/* SPDX-License-Identifier: AGPL-3.0-only */
++'use strict';
++// Windows: the menu of a right click on the taskbar icon. Every app shows its own recent files and offers an
++// empty document below them, the suite shows all of them. Windows places tasks below the files.
++const path=require('node:path'),{KINDS,ofItem}=require('./kinds.cjs');
++const NEW={
++ documents:{en:'New document',de:'Neues Dokument',fr:'Nouveau document',string:'blankDoc'},
++ spreadsheets:{en:'New spreadsheet',de:'Neue Tabelle',fr:'Nouveau classeur',string:'blankBook'},
++ presentations:{en:'New presentation',de:'Neue Präsentation',fr:'Nouvelle présentation',string:'blankSlide'}
++};
++const LIMIT=10,TEXT=259; // Windows refuses an entry with a longer text
++function create({app,appId,folder,recents,remove,language=()=>'en',t=key=>key,platform=process.platform,executable=process.execPath}){
++ let shown='';
++ const icon=kind=>({iconPath:path.join(folder,(kind||'suite')+'.ico'),iconIndex:0});
++ const task=(title,args,kind,description=title)=>({type:'task',program:executable,args,title:title.slice(0,TEXT),description:description.slice(0,TEXT),...icon(kind)});
++ const blank=kind=>task(NEW[kind][language()]||t(NEW[kind].string),'--app='+kind,kind);
++ const argument=target=>'"'+target+'"';
++ function lists(){
++  return [null,...Object.keys(KINDS)].map(kind=>({kind,
++   files:recents().filter(item=>!kind||ofItem(item.target)===kind).slice(0,LIMIT).map(item=>task(item.name,argument(item.target),ofItem(item.target),item.target)),
++   tasks:(kind?[kind]:Object.keys(KINDS)).map(blank)}));
++ }
++ function update(){
++  if(platform!=='win32'||typeof app.setJumpList!=='function')return false;
++  let wanted=lists();const state=JSON.stringify(wanted);
++  if(state===shown)return false;
++  try{
++   // What the user took off a list must not come back; Windows would drop the whole group.
++   const gone=new Set();
++   for(const {kind} of wanted){
++    app.setAppUserModelId(kind?appId+'.'+KINDS[kind].id:appId);
++    for(const item of app.getJumpListSettings?.().removedItems||[])if(item.args)gone.add(item.args);
++   }
++   if(gone.size){remove(recents().filter(item=>gone.has(argument(item.target))));wanted=lists();}
++   for(const {kind,files,tasks} of wanted){
++    app.setAppUserModelId(kind?appId+'.'+KINDS[kind].id:appId);
++    const end={type:'tasks',items:tasks};
++    const result=app.setJumpList(files.length?[{type:'custom',name:t('recent'),items:files},end]:[end]);
++    // Recent files can be switched off in the settings of Windows; the tasks stay.
++    if(result!=='ok'&&files.length)app.setJumpList([end]);
++   }
++   shown=JSON.stringify(wanted);
++  }finally{app.setAppUserModelId(appId);}
++  return true;
++ }
++ return {update};
++}
++module.exports={create};
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 1419f9b..d363601 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -111,7 +111,7 @@ const perfTrace=require('./perf-trace.cjs');
+ perfTrace.init('main');
+ const {documentPath}=require('./document-path.cjs');
+ const {documentPaths}=require('./launch-paths.cjs');
+-const kinds=require('./kinds.cjs');let appKinds;
++const kinds=require('./kinds.cjs');let appKinds,jumpList;
+ const launchArguments=process.argv.slice(app.isPackaged?1:2);
+ const initialPaths = captureOptions||captureStartupError?[]:kinds.launch(launchArguments,documentPaths(launchArguments,documentPath)); for(const initial of initialPaths)pendingPaths.push(initial);
+ const perfBootStart=Date.now();
+@@ -473,10 +473,12 @@ async function prepareDocument(prepare,format){
+   const owner=registry.window(document.windowId);win=owner.window;owner.window.show();owner.window.focus();return null;
+  }catch(error){documentFiles.forget(document.id);removeFailedSession(document);throw error;}
+ }
++// Empty documents are A4, as almost everywhere; US Letter where the system's region uses it.
++function letterPaper(){return /-(US|CA|MX|PH|PR|CO|VE|CL|CR|GT|NI|PA|SV|BZ)$/.test(locale.region(app.getSystemLocale?.())||'');}
+ async function newBlank(format){
+  return prepareDocument(async()=>{
+   if(!['docx','xlsx','pptx'].includes(format))throw Error('Unsupported template');
+-  const bytes=await fs.readFile(format==='docx'?path.join(assets,'desktop-home/blanks',documentLanguage()+'.docx'):path.join(assets,'templates','new.'+format));
++  const bytes=await fs.readFile(format==='docx'?path.join(assets,'desktop-home/blanks',letterPaper()?'letter':'.',documentLanguage()+'.docx'):path.join(assets,'templates',(format==='xlsx'&&letterPaper()?'letter.':'new.')+format));
+   clearDestination();documentState().current={token:crypto.randomUUID(),name:t('untitled')+'.'+format,format,target:null};documentState().dirty=false;title();
+   return {token:documentState().current.token,name:documentState().current.name,format,bytes:new Uint8Array(bytes),runtime:conversionRuntime,blankStart:true};
+  },format);
+@@ -708,7 +710,10 @@ function authorize(event) {
+ function preferenceWrite(run){
+  const saved=preferenceWriteQueue.catch(()=>{}).then(run);preferenceWriteQueue=saved;return saved;
+ }
+-function persist(){return preferenceWrite(()=>preferences.save(settings))}
++function persist(){
++ try{jumpList?.update();}catch{void safety.log('jump-list-failure');}
++ return preferenceWrite(()=>preferences.save(settings));
++}
+ function flushPreferences(){return preferenceWriteQueue.catch(()=>{}).then(()=>preferences.flush())}
+ function interfaceOptions(){return {value:captureOptions?100:interfaceSize.read(settings.interfaceSize),levels:interfaceSize.levels};}
+ function applyInterfaceZoom(contents){
+@@ -1005,6 +1010,11 @@ async function start() {
+    item.setSaveDialogOptions(options);
+   });
+   appKinds=kinds.create({app,registry,appId:'org.elixiroffice.desktop',folder:path.join(app.isPackaged?process.resourcesPath:__dirname,'apps'),language:()=>languageInfo.language});
++  if(process.platform==='win32'&&!captureOptions){
++   jumpList=require('./jump-list.cjs').create({app,appId:'org.elixiroffice.desktop',folder:path.join(app.isPackaged?process.resourcesPath:__dirname,'apps'),recents:()=>settings.recents,language:()=>languageInfo.language,t,
++    remove:gone=>{settings.recents=settings.recents.filter(item=>!gone.includes(item));}});
++   setTimeout(()=>{try{jumpList.update();}catch{void safety.log('jump-list-failure');}},3000).unref();
++  }
+   tabHost=require('./tabs-host.cjs').createTabHost({
+    makeWindow:appKinds.make,
+    BrowserWindow,WebContentsView,ipcMain,registry,platform:process.platform,session:ses,root:__dirname,shellURL:resources.ORIGIN+'/tabs.html',
+@@ -1469,9 +1479,9 @@ async function start() {
+     if(captureOptions||settings.fontConsent!==true)throw Error('Font permission required');
+     try{return await fonts.read(id)}catch(error){await safety.log('font-read-error');throw error}
+   });
+-  handle('pdf',(token,input,print,plainCopy,operationId,ticket)=>operation(()=>files.scoped({scope:token,id:operationId},async writeOptions=>{
++  handle('pdf',(token,input,print,plainCopy,operationId,ticket,settings)=>operation(()=>files.scoped({scope:token,id:operationId},async writeOptions=>{
+     active(token);if(documentState().current.protected&&plainCopy!==true)throw Error('Confirm an unprotected PDF copy');const bytes=output(input,true);
+-    if(print){operationStage(token,operationId,'awaiting-user');return printer.print(bytes,{parent:documentWindow(),signal:writeOptions.signal,title:t('print')+' PDF'});}
++    if(print){operationStage(token,operationId,'awaiting-user');return printer.print(bytes,{parent:documentWindow(),signal:writeOptions.signal,title:t('print')+' PDF',settings});}
+     const policy=require('./pdf-policy.cjs');
+     if(!ticket)operationStage(token,operationId,'awaiting-user');
+     const selected=ticket?await takeDestination(ticket,'pdf','pdf'):null;
+diff --git a/desktop/preload.cjs b/desktop/preload.cjs
+index 75f13db..bff90b0 100644
+--- a/desktop/preload.cjs
++++ b/desktop/preload.cjs
+@@ -79,7 +79,7 @@ contextBridge.exposeInMainWorld('eoDesktop', Object.freeze({
+   exportFormats: token => ipcRenderer.invoke('eo:export-formats', token),
+   export: (token, bytes, format, protection, operationId, ticket) => ipcRenderer.invoke('eo:export', token, bytes, format, protection, operationId, ticket),
+   printers: () => ipcRenderer.invoke('eo:printers'),
+-  pdf: (token, bytes, print, plainCopy, operationId, ticket) => ipcRenderer.invoke('eo:pdf', token, bytes, !!print, plainCopy, operationId, ticket),
++  pdf: (token, bytes, print, plainCopy, operationId, ticket, settings) => ipcRenderer.invoke('eo:pdf', token, bytes, !!print, plainCopy, operationId, ticket, settings),
+   saveAsInfo: token => ipcRenderer.invoke('eo:save-as-info', token),
+   saveAsChoose: (token, format, pdfCopy, exportCopy) => ipcRenderer.invoke('eo:save-as-choose', token, format, pdfCopy, exportCopy === true),
+   saveAsCancel: token => ipcRenderer.invoke('eo:save-as-cancel', token),
+diff --git a/desktop/printing.cjs b/desktop/printing.cjs
+index b56ee2c..0b05935 100644
+--- a/desktop/printing.cjs
++++ b/desktop/printing.cjs
+@@ -11,6 +11,14 @@ pages:viewer.documentDimensions?.pageDimensions?.length}:null})()`;
+ const fault=code=>Object.assign(Error(code),{code});
+ const cancelled=()=>Object.assign(Error('Print cancelled'),{name:'AbortError',code:'cancelled'});
+ function ready(value){return value?.recognized===true&&value?.state==='success'&&value.progress===100&&value.initial===true&&Number.isSafeInteger(value.pages)&&value.pages>0;}
++// What the print panel sends along. With a printer chosen there the job goes straight to it; without one,
++// or with "Print using the system dialog", the system asks.
++function choices(value){
++ const name=value?.printer;
++ if(typeof name!=='string'||!name||name.length>512)return {silent:false};
++ const copies=Number.isSafeInteger(value.copies)&&value.copies>0&&value.copies<1000?value.copies:1;
++ return {silent:value.dialog!==true,deviceName:name,copies,color:value.color!==false,duplexMode:{'both-long':'longEdge','both-short':'shortEdge'}[value.sides]||'simplex'};
++}
+ function create({BrowserWindow,session,root,io=fs,readyTimeout=READY_TIMEOUT,printTimeout=PRINT_TIMEOUT,pollMs=50,fallbackDelay=FALLBACK_DELAY,log=()=>{},allowOffscreenRetry=false}){
+  let busy=false,publicBusy=false,initialization;
+  function note(code){try{Promise.resolve(log(code)).catch(()=>{});}catch{}}
+@@ -27,7 +35,7 @@ function create({BrowserWindow,session,root,io=fs,readyTimeout=READY_TIMEOUT,pri
+   return initialization;
+  }
+  async function cleanup(){if(busy||publicBusy)throw fault('EOPRINT_BUSY');return initialize();}
+- async function printOnce(bytes,{parent,signal,title='Print PDF'}={},contingency=false){
++ async function printOnce(bytes,{parent,signal,title='Print PDF',settings}={},contingency=false){
+   if(busy)throw Object.assign(Error('A local operation is already running'),{code:'operation-busy'});
+   if(!Buffer.isBuffer(bytes)||bytes.length>512*1024*1024||bytes.subarray(0,5).toString()!=='%PDF-')throw fault('EOPRINT_INPUT');
+   if(signal?.aborted)return {printed:false,reason:'cancelled'};
+@@ -92,7 +100,7 @@ function create({BrowserWindow,session,root,io=fs,readyTimeout=READY_TIMEOUT,pri
+    })();
+    await bounded(waitForReady,readyTimeout,'EOPRINT_READY_TIMEOUT');check();
+    const result=await bounded(new Promise((resolve,reject)=>{
+-    try{nativeStarted=true;contents.print({silent:false,printBackground:true,margins:{marginType:'none'}},(printed,reason)=>{
++    try{nativeStarted=true;contents.print({...choices(settings),printBackground:true,margins:{marginType:'none'}},(printed,reason)=>{
+      if(stopped)return;
+      const userCancelled=/cancelled|canceled/i.test(reason||'');
+      resolve({printed:printed===true,reason:printed?null:userCancelled?'cancelled':'EOPRINT_JOB'});
+@@ -141,4 +149,4 @@ function create({BrowserWindow,session,root,io=fs,readyTimeout=READY_TIMEOUT,pri
+  }
+  return {print,cleanup};
+ }
+-module.exports={create,ready,readinessScript,READY_TIMEOUT,PRINT_TIMEOUT,FALLBACK_DELAY,PDF_VIEWER_ORIGIN,internalUrl};
++module.exports={create,ready,readinessScript,READY_TIMEOUT,PRINT_TIMEOUT,FALLBACK_DELAY,PDF_VIEWER_ORIGIN,internalUrl,choices};
+diff --git a/desktop/recent-files.cjs b/desktop/recent-files.cjs
+index 0c51bdd..78a4ad3 100644
+--- a/desktop/recent-files.cjs
++++ b/desktop/recent-files.cjs
+@@ -4,14 +4,26 @@ const fs=require('node:fs/promises'),path=require('node:path');
+ function normalize(items){
+  return (Array.isArray(items)?items:[]).filter(item=>item&&typeof item.id==='string'&&item.id&&typeof item.name==='string'&&typeof item.target==='string'&&path.isAbsolute(item.target)).slice(0,15);
+ }
++// In a sandbox a file from outside its folders has the path of the document portal, /run/user/1000/doc/<number>/name.
++// The portal knows the real one; without an answer no folder is shown rather than a number.
++const portal=/^\/run\/(?:user\/\d+|flatpak)\/doc\/[^/]+\//;
++function hostPath(target){
++ return new Promise(resolve=>require('node:child_process').execFile('getfattr',['--only-values','--absolute-names','-n','user.document-portal.host-path','--',target],{timeout:2000},(error,out)=>{
++  const value=error?'':String(out).replace(/\0+$/,'');resolve(path.isAbsolute(value)?value:null);
++ }));
++}
++async function folder(target,lookup=hostPath){
++ if(!portal.test(target))return path.dirname(target);
++ const real=await lookup(target);return real?path.dirname(real):'';
++}
+ async function metadata(items,report){
+  const result=[];
+  for(const item of normalize(items)){
+   let modified=null;
+   try{modified=(await fs.stat(item.target)).mtime.toISOString()}
+   catch(error){await report(error)}
+-  result.push({id:item.id,name:item.name,folder:path.dirname(item.target),modified});
++  result.push({id:item.id,name:item.name,folder:await folder(item.target),modified});
+  }
+  return result;
+ }
+-module.exports={normalize,metadata};
++module.exports={normalize,metadata,folder};
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index 26d0b0f..387b371 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -536,6 +536,10 @@ function selectedPrinterName(printOptions){
+   const printer=nativeOptions?.["printer"];
+   return typeof printer==='string'&&printer?printer:null;
+ }
++function printerSettings(printOptions){
++  const chosen=printOptions?.advancedOptions?.asc_getNativeOptions?.(),printer=selectedPrinterName(printOptions);
++  return printer?{printer,copies:chosen["copies"],color:chosen["colorMode"],sides:chosen["sides"],dialog:chosen["usesystemdialog"]===true}:undefined;
++}
+ function isPdfPrinterSelected(printOptions){
+   return selectedPrinterName(printOptions)===frame?.EOPdfPrinterName&&!!frame?.EOPdfPrinterName;
+ }
+@@ -577,7 +581,7 @@ async function pdf(print=false,ticket,printOptions){
+     if(!['wasm','drawingfile','original-append'].includes(result.stats.backend))throw Error('Native local PDF export unavailable');
+     if(abort.signal.aborted)throw Object.assign(Error('PDF export cancelled'),{name:'AbortError',code:'aborted'});
+     operation.phase('awaiting-output');
+-    const saved=await nativeWrite(()=>eoDesktop.pdf(file.token,result.bytes,print&&!pdfPrinter,plainCopy,operation.id,ticket),file.token,operation.id);operation.finish(outputOutcome(saved,print&&!pdfPrinter));window.EOLastPdf={...saved,stats:result.stats};
++    const saved=await nativeWrite(()=>eoDesktop.pdf(file.token,result.bytes,print&&!pdfPrinter,plainCopy,operation.id,ticket,print&&!pdfPrinter?printerSettings(printOptions):undefined),file.token,operation.id);operation.finish(outputOutcome(saved,print&&!pdfPrinter));window.EOLastPdf={...saved,stats:result.stats};
+     // Print panel "Open the PDF after export" (remembered, default off): open it instead of showing the status message.
+     if(!print&&printOptions&&saved?.artifactId&&frame?.Common?.localStorage?.getBool('eo-pdf-open-after',false))openAfter=saved.artifactId;
+     return !!saved;
+diff --git a/desktop/safety-log.cjs b/desktop/safety-log.cjs
+index 2132ba0..8f082ed 100644
+--- a/desktop/safety-log.cjs
++++ b/desktop/safety-log.cjs
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 'use strict';
+ const fs=require('node:fs/promises'),path=require('node:path'),flags=require('node:fs').constants;
+-const reasons=new Set(['update-install-acknowledged','update-lease-release-failure','update-refused-not-packaged','update-refused-unsupported-platform','update-refused-unsupported-arch','update-refused-appimage-env-missing','update-refused-appimage-path-mismatch','update-refused-appimage-not-writable','update-refused-appimage-parent-not-owned','update-refused-nsis-not-registered','update-refused-nsis-folder-mismatch','update-refused-folder-not-writable','update-refused-policy-disabled','update-refused-candidate','update-refused-cache-lock','update-refused-cache-begin','update-refused-download','update-refused-verify','update-refused-library','update-refused-handoff','update-refused-spawn','update-refused-unknown','tab-notification-failure','window-close-failure','tab-action-failure','warm-editor-failure','print-cleanup-failure','EOPRINT_READY_FALLBACK','EOPRINT_OFFSCREEN_RETRY','EOPRINT_RENDERER','EOPRINT_VIEWER','EOPRINT_READY_TIMEOUT','EOPRINT_CALLBACK_TIMEOUT','EOPRINT_CLEANUP','EOPRINT_CACHE','EOPRINT_INPUT','EOPRINT_JOB','EOPRINT_FAILED','console-error','console-warn','recovery-failure','stdio-failure','uncaught-exception','unhandled-rejection','fatal-dialog-failure','capture-cleanup-failure','startup-failure','appimage-backup-cleanup-failure','file-error','font-error','font-consent-error','font-list-error','font-read-error','EPERM','EACCES','EBUSY','ENOENT','ENAMETOOLONG','ENOSPC','EROFS','ENODATA','ENXIO','EAGAIN','ENOTCONN','ETIMEDOUT','EHOSTUNREACH','ENOTSUP','EREMOTEIO','EISDIR','EEXIST','EIO','ENOTDIR','EINVAL','ELOOP','EMFILE','ENFILE','UNKNOWN']);
++const reasons=new Set(['update-install-acknowledged','update-lease-release-failure','update-refused-not-packaged','update-refused-unsupported-platform','update-refused-unsupported-arch','update-refused-appimage-env-missing','update-refused-appimage-path-mismatch','update-refused-appimage-not-writable','update-refused-appimage-parent-not-owned','update-refused-nsis-not-registered','update-refused-nsis-folder-mismatch','update-refused-folder-not-writable','update-refused-policy-disabled','update-refused-candidate','update-refused-cache-lock','update-refused-cache-begin','update-refused-download','update-refused-verify','update-refused-library','update-refused-handoff','update-refused-spawn','update-refused-unknown','tab-notification-failure','jump-list-failure','window-close-failure','tab-action-failure','warm-editor-failure','print-cleanup-failure','EOPRINT_READY_FALLBACK','EOPRINT_OFFSCREEN_RETRY','EOPRINT_RENDERER','EOPRINT_VIEWER','EOPRINT_READY_TIMEOUT','EOPRINT_CALLBACK_TIMEOUT','EOPRINT_CLEANUP','EOPRINT_CACHE','EOPRINT_INPUT','EOPRINT_JOB','EOPRINT_FAILED','console-error','console-warn','recovery-failure','stdio-failure','uncaught-exception','unhandled-rejection','fatal-dialog-failure','capture-cleanup-failure','startup-failure','appimage-backup-cleanup-failure','file-error','font-error','font-consent-error','font-list-error','font-read-error','EPERM','EACCES','EBUSY','ENOENT','ENAMETOOLONG','ENOSPC','EROFS','ENODATA','ENXIO','EAGAIN','ENOTCONN','ETIMEDOUT','EHOSTUNREACH','ENOTSUP','EREMOTEIO','EISDIR','EEXIST','EIO','ENOTDIR','EINVAL','ELOOP','EMFILE','ENFILE','UNKNOWN']);
+ const pipeErrors=new Set(['EPIPE','ERR_STREAM_DESTROYED']);
+ function create(profile){
+  let tail=Promise.resolve(),failed=false;
+diff --git a/tests/desktop/jump-list.test.cjs b/tests/desktop/jump-list.test.cjs
+new file mode 100644
+index 0000000..f6e4e94
+--- /dev/null
++++ b/tests/desktop/jump-list.test.cjs
+@@ -0,0 +1,34 @@
++/* SPDX-FileCopyrightText: 2026 Marmota Office contributors */
++/* SPDX-License-Identifier: AGPL-3.0-only */
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
++const jump=require(path.join(__dirname,'..','..','desktop','jump-list.cjs'));
++
++function setup({platform='win32',removed=[],answer=()=>'ok'}={}){
++ let id='org.example';const lists={};
++ const state={recents:['C:\\a\\Brief.docx','C:\\a\\Noten.xlsx','C:\\a\\Referat.pptx','C:\\a\\Plan.pdf'].map(target=>({target,name:target.slice(5)}))};
++ const app={setAppUserModelId:value=>{id=value;},getJumpListSettings:()=>({removedItems:removed}),setJumpList:list=>{const result=answer(list);if(result==='ok')lists[id]=list;return result;}};
++ const made=jump.create({app,appId:'org.example',folder:'/res/apps',recents:()=>state.recents,remove:gone=>{state.recents=state.recents.filter(item=>!gone.includes(item));},language:()=>'de',t:key=>({recent:'Zuletzt verwendet'})[key]||key,platform,executable:'C:\\Suite\\suite.exe'});
++ return {made,lists,state,id:()=>id};
++}
++
++test('every app shows its own recent files and an empty document, the suite all of them',()=>{
++ const {made,lists,id}=setup();assert.equal(made.update(),true);
++ assert.equal(id(),'org.example','the id of the program is back');
++ assert.deepEqual(Object.keys(lists).sort(),['org.example','org.example.Documents','org.example.Presentations','org.example.Spreadsheets']);
++ const [files,tasks]=lists['org.example.Spreadsheets'];
++ assert.equal(files.name,'Zuletzt verwendet');
++ assert.deepEqual(files.items.map(item=>[item.title,item.program,item.args]),[['Noten.xlsx','C:\\Suite\\suite.exe','"C:\\a\\Noten.xlsx"']]);
++ assert.deepEqual([tasks.type,tasks.items.map(item=>[item.title,item.args])],['tasks',[['Neue Tabelle','--app=spreadsheets']]]);
++ assert.equal(lists['org.example'][0].items.length,4);assert.equal(lists['org.example'][1].items.length,3);
++ assert.equal(made.update(),false,'nothing changed');
++});
++
++test('a file taken off the list stays away, switched off recent files keep the task',()=>{
++ const one=setup({removed:[{type:'task',args:'"C:\\a\\Noten.xlsx"'}]});one.made.update();
++ assert.equal(one.state.recents.length,3);assert.equal(one.lists['org.example.Spreadsheets'].length,1);
++ const off=setup({answer:list=>list.length>1?'customCategoryAccessDeniedError':'ok'});off.made.update();
++ assert.deepEqual(off.lists['org.example.Documents'].map(group=>group.type),['tasks']);
++});
++
++test('other systems are left alone',()=>{const {made,lists}=setup({platform:'linux'});assert.equal(made.update(),false);assert.deepEqual(lists,{});});
+diff --git a/tests/desktop/printing.test.cjs b/tests/desktop/printing.test.cjs
+index 2fa53ee..ba73c63 100644
+--- a/tests/desktop/printing.test.cjs
++++ b/tests/desktop/printing.test.cjs
+@@ -171,3 +171,12 @@ test('fixed print compatibility codes reach the bounded safety log without docum
+   assert.deepEqual(lines.map(line=>line.split(' ').at(-1)),['EOPRINT_READY_FALLBACK','EOPRINT_OFFSCREEN_RETRY','print-cleanup-failure']);
+  }finally{await fs.rm(directory,{recursive:true,force:true})}
+ });
++test('the print panel decides printer, copies, colour and sides; the system asks without a printer or on request',async()=>{
++ assert.deepEqual(Printing.choices(),{silent:false});assert.deepEqual(Printing.choices({printer:'x'.repeat(513)}),{silent:false});
++ assert.deepEqual(Printing.choices({printer:'Room 12',copies:3,color:false,sides:'both-long'}),{silent:true,deviceName:'Room 12',copies:3,color:false,duplexMode:'longEdge'});
++ assert.deepEqual(Printing.choices({printer:'Room 12',copies:-1,sides:{},dialog:true}),{silent:false,deviceName:'Room 12',copies:1,color:true,duplexMode:'simplex'});
++ const e=await fixture();try{
++  const pending=e.printer.print(pdf,{settings:{printer:'Room 12',copies:2}});await e.waitPrint();
++  assert.equal(e.windows[0].printSettings.silent,true);assert.equal(e.windows[0].printSettings.copies,2);e.respond(true,'');await pending;
++ }finally{await e.cleanup();}
++});
+diff --git a/tests/desktop/recent-portal.test.cjs b/tests/desktop/recent-portal.test.cjs
+new file mode 100644
+index 0000000..afdbe53
+--- /dev/null
++++ b/tests/desktop/recent-portal.test.cjs
+@@ -0,0 +1,11 @@
++/* SPDX-FileCopyrightText: 2026 Marmota Office contributors */
++/* SPDX-License-Identifier: AGPL-3.0-only */
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
++const {folder}=require(path.join(__dirname,'..','..','desktop','recent-files.cjs'));
++test('recent files show the real folder instead of the one of the document portal',async()=>{
++ const asked=[],lookup=answer=>async target=>{asked.push(target);return answer;};
++ assert.equal(await folder('/home/a/Dokumente/b.docx',lookup(null)),'/home/a/Dokumente');assert.equal(asked.length,0);
++ assert.equal(await folder('/run/user/1000/doc/3f2a/b.docx',lookup('/media/stick/b.docx')),'/media/stick');
++ assert.equal(await folder('/run/user/1000/doc/3f2a/b.docx',lookup(null)),'');
++});
+diff --git a/tests/desktop/system-open-home.test.cjs b/tests/desktop/system-open-home.test.cjs
+index 819f06d..bc07bb2 100644
+--- a/tests/desktop/system-open-home.test.cjs
++++ b/tests/desktop/system-open-home.test.cjs
+@@ -26,7 +26,7 @@ async function fixture(t,openInTabs){
+  const context=vm.createContext({process,path,require:requireDesktop,kinds:requireDesktop('./kinds.cjs'),tabHost,documentFiles,registry,
+   perfTrace:{mark(){},span:(_phase,_name,run)=>run()},safety:{log(){}},settings:{openInTabs},documentHandlersReady:true,
+   takeWarmEditor:()=>null,warmEditorManager:null,scheduleWarmEditor(){},captureOptions:null,tempLocation:{isTemporaryPath:()=>true},t:key=>key,
+-  documentState,assets:temporary,documentLanguage:()=> 'en',crypto,Uint8Array,conversionRuntime:'synthetic-runtime',clearDestination(){},title(){},
++  documentState,assets:temporary,documentLanguage:()=> 'en',locale:requireDesktop('./locale.cjs'),app:{getSystemLocale:()=>'de-DE'},crypto,Uint8Array,conversionRuntime:'synthetic-runtime',clearDestination(){},title(){},
+   fs:{...fsp,async readFile(target){assert.equal(target,blankPath);newStarted.resolve();await finishNew.promise;return fsp.readFile(target);}},
+   files:{...files,async read(target){firstFileRead.resolve();await finishRead.promise;return files.read(target);}},
+   select:(target)=>{const selection={token:'external',name:path.basename(target)};documentState().current=selection;return selection;},

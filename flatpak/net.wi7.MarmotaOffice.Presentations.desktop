@@ -16,7 +16,14 @@ Keywords[fr]=présentation;diapositives;diaporama;exposé;bureautique;pptx;ppt;o
 Exec=marmota-office --app=presentations %F
 Icon=net.wi7.MarmotaOffice.Presentations
 Terminal=false
+Actions=new;
 StartupNotify=true
 StartupWMClass=net.wi7.MarmotaOffice.Presentations
 Categories=Office;Presentation;
 MimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.openxmlformats-officedocument.presentationml.template;application/vnd.openxmlformats-officedocument.presentationml.slideshow;application/vnd.ms-powerpoint;application/vnd.oasis.opendocument.presentation;
+
+[Desktop Action new]
+Name=New Presentation
+Name[de]=Neue Präsentation
+Name[fr]=Nouvelle présentation
+Exec=marmota-office --app=presentations

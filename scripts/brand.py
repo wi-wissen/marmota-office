@@ -5,7 +5,7 @@
 brand.py theme <theme folder>                   before the interface is built
 brand.py app <app folder> <built web-apps> <repository>   assembles the packaged app
 """
-import hashlib, json, pathlib, re, shutil, subprocess, sys
+import hashlib, json, pathlib, re, shutil, subprocess, sys, zipfile
 import appicons
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -67,6 +67,53 @@ def scrollbars(file):
         assert block.count(old) == 1, (file, old)
         block = block.replace(old, new)
     file.write_text(text[:start] + block + text[end:], 'utf8', newline='')
+
+
+def snap_lines(file):
+    """Spreadsheets: a line where a moved or resized object snaps to another one, like in the two other apps.
+    The engine snaps there too, but draws the line for slides only."""
+    text = file.read_text('utf8')
+    after = 'controller.drawTracks(autoShapeTrack),autoShapeTrack.Graphics.put_GlobalAlpha(!0,1),'
+    end = 'this.drawFrozenPaneBorders(autoShapeTrack);var oWatermark'
+    for old, new, count in (
+            ('else if(bIsSlide)for(nSnapPos', 'else for(nSnapPos', 2),
+            ('this.drawingObjects.drawingObjects.cSld&&(AscFormat.isRealNumber(resize_coef.snapX)', '(AscFormat.isRealNumber(resize_coef.snapX)', 1),
+            ('this.drawingObjects.getDrawingDocument().DrawVerAnchor(pageIndex,', 'marmotaSnapLine(this,0,', 2),
+            ('this.drawingObjects.getDrawingDocument().DrawHorAnchor(pageIndex,', 'marmotaSnapLine(this,1,', 2),
+            (after, after + 'marmotaDrawSnapLines(this.worksheet.objectRender.controller,autoShapeTrack,trackOverlay),', 1),
+            (end, 'controller.marmotaSnapLines=null,' + end, 1)):
+        assert text.count(old) == count, (file, old, text.count(old))
+        text = text.replace(old, new)
+    # Positions are millimetres of the sheet; the transformation of the pane being drawn turns them into pixels.
+    text += """
+function marmotaSnapLine(state,horizontal,position){var c=state.drawingObjects;(c.marmotaSnapLines=c.marmotaSnapLines||[]).push([horizontal,position])}
+function marmotaDrawSnapLines(controller,track,overlay){var lines=controller.marmotaSnapLines,g=track.Graphics,ctx=overlay.m_oContext;if(!lines||!ctx)return;
+var m=g.m_oFullTransform,width=ctx.canvas.width,height=ctx.canvas.height,line=Math.max(1,Math.round(AscCommon.AscBrowser.retinaPixelRatio));overlay.ClearAll=true;
+ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.strokeStyle="#FF0000";ctx.lineWidth=line;ctx.setLineDash([line,line]);ctx.beginPath();
+lines.forEach(function(l){var p=Math.round(l[0]?m.TransformPointY(0,l[1]):m.TransformPointX(l[1],0))+line/2;l[0]?(ctx.moveTo(0,p),ctx.lineTo(width,p)):(ctx.moveTo(p,0),ctx.lineTo(p,height))});
+ctx.stroke();ctx.restore()}
+"""
+    file.write_text(text, 'utf8', newline='')
+
+
+def paper(assets):
+    """Empty documents and workbooks in A4; the US Letter ones stay beside them for the regions that use it."""
+    def convert(source, letter, part, change):
+        letter.parent.mkdir(exist_ok=True)
+        shutil.copyfile(source, letter)
+        with zipfile.ZipFile(letter) as old, zipfile.ZipFile(source, 'w', zipfile.ZIP_DEFLATED) as new:
+            for item in old.infolist():
+                data = old.read(item)
+                if item.filename == part:
+                    data, count = change(data.decode('utf8'))
+                    assert count == 1, (source, count)
+                    data = data.encode('utf8')
+                new.writestr(item, data)
+    for file in sorted((assets / 'desktop-home/blanks').glob('*.docx')):
+        convert(file, file.parent / 'letter' / file.name, 'word/document.xml',
+                lambda text: re.subn(r'<w:pgSz w:w="12240" w:h="15840"/>', '<w:pgSz w:w="11906" w:h="16838"/>', text))
+    convert(assets / 'templates/new.xlsx', assets / 'templates/letter.xlsx', 'xl/worksheets/sheet1.xml',
+            lambda text: re.subn(r'paperSize="1"', 'paperSize="9"', text))
 
 
 def spelling(file):
@@ -156,6 +203,8 @@ def app(folder, built, repo):
         if file.name == 'de.json':  # "Save As" is "Speichern unter" in German
             edit(file, lambda text: re.sub(r'(?<=peichern )als(?= ?\.\.\.|["\\])', 'unter', text))
     for file in assets.glob('sdkjs/*/sdk-all*.js'): scrollbars(file)
+    snap_lines(assets / 'sdkjs/cell/sdk-all.js')
+    paper(assets)
     spelling(assets / 'sdkjs/common/spell/spell/spell.js')
     for system in ('gnome', 'windows'):  # the lists of recent files
         target = assets / 'desktop-home/files' / system

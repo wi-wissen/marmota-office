@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 14:07:12 +0000
+Subject: [PATCH] fix(print): colour is the default in the print panel
+
+---
+ apps/documenteditor/main/app/view/FileMenuPanels.js     | 4 ++--
+ apps/presentationeditor/main/app/view/FileMenuPanels.js | 4 ++--
+ apps/spreadsheeteditor/main/app/view/FileMenuPanels.js  | 4 ++--
+ 3 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/apps/documenteditor/main/app/view/FileMenuPanels.js b/apps/documenteditor/main/app/view/FileMenuPanels.js
+index 860d9f15..e9abb855 100644
+--- a/apps/documenteditor/main/app/view/FileMenuPanels.js
++++ b/apps/documenteditor/main/app/view/FileMenuPanels.js
+@@ -2900,8 +2900,8 @@ define([], function () {
+             this.cmbColorPrinting.on('selected', _.bind(function(combo, record) { 
+                 this._colorPrinting = record.value 
+             }, this));
+-            this.cmbColorPrinting.setValue('black-and-white');
+-            this._colorPrinting = 'black-and-white';
++            this.cmbColorPrinting.setValue('color');
++            this._colorPrinting = 'color';
+ 
+             this.cmbRange = new Common.UI.ComboBox({
+                 el: $markup.findById('#print-combo-range'),
+diff --git a/apps/presentationeditor/main/app/view/FileMenuPanels.js b/apps/presentationeditor/main/app/view/FileMenuPanels.js
+index 6ddb161b..663d4871 100644
+--- a/apps/presentationeditor/main/app/view/FileMenuPanels.js
++++ b/apps/presentationeditor/main/app/view/FileMenuPanels.js
+@@ -2296,8 +2296,8 @@ define([], function () {
+             this.cmbColorPrinting.on('selected', _.bind(function(combo, record) { 
+                 this._colorPrinting = record.value 
+             }, this));
+-            this.cmbColorPrinting.setValue('black-and-white');
+-            this._colorPrinting = 'black-and-white';
++            this.cmbColorPrinting.setValue('color');
++            this._colorPrinting = 'color';
+ 
+             this.cmbRange = new Common.UI.ComboBox({
+                 el: $markup.findById('#print-combo-range'),
+diff --git a/apps/spreadsheeteditor/main/app/view/FileMenuPanels.js b/apps/spreadsheeteditor/main/app/view/FileMenuPanels.js
+index 06b8adb8..a6eb16fc 100644
+--- a/apps/spreadsheeteditor/main/app/view/FileMenuPanels.js
++++ b/apps/spreadsheeteditor/main/app/view/FileMenuPanels.js
+@@ -2942,8 +2942,8 @@ define([], function () {
+                 this.cmbColorPrinting.on('selected', _.bind(function(combo, record) { 
+                     this._colorPrinting = record.value 
+                 }, this));
+-                this.cmbColorPrinting.setValue('black-and-white');
+-                this._colorPrinting = 'black-and-white';
++                this.cmbColorPrinting.setValue('color');
++                this._colorPrinting = 'color';
+             }
+ 
+             this.cmbRange = new Common.UI.ComboBox({
