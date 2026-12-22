@@ -52,7 +52,7 @@
       "text": [
         "Most of the work was done in <a href=\"https://github.com/leag1234/elixiroffice\">ElixirOffice</a>. Marmota Office is a small fork of it and changes only a few things. Have a look there to see everything the suite can do. Thank you!",
         "ElixirOffice comes from <a href=\"https://github.com/Euro-Office\">Euro-Office</a>, and Euro-Office from <a href=\"https://www.onlyoffice.com/\">ONLYOFFICE</a> by Ascensio System SIA.",
-        "The toolbar icons are called Colibre. Andreas Kainz and Rizal Muttaqin made them for <a href=\"https://www.libreoffice.org/\">LibreOffice</a> (CC0). Some of the icons we added follow the <a href=\"https://github.com/microsoft/fluentui-system-icons\">Fluent UI System Icons</a> (MIT).",
+        "The toolbar icons are called Colibre. Andreas Kainz and Rizal Muttaqin made them for <a href=\"https://www.libreoffice.org/\">LibreOffice</a> (CC0). We drew the missing ones in the same style, some of them after motifs from the <a href=\"https://github.com/microsoft/fluentui-system-icons\">Fluent UI System Icons</a> (MIT).",
         "Marmota Office is licensed under <a href=\"https://github.com/wi-wissen/marmota-office/blob/main/LICENSE\">AGPL-3.0</a>. The <a href=\"https://github.com/wi-wissen/marmota-office\">source code</a> is on GitHub.",
         "Marmota is the Latin name for marmots."
       ]

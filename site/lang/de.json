@@ -53,7 +53,7 @@
       "text": [
         "Die meiste Arbeit steckt in <a href=\"https://github.com/leag1234/elixiroffice\">ElixirOffice</a>. Marmota Office ist ein kleiner Fork davon und ändert nur wenige Dinge. Was das Programm alles kann, liest du am besten dort nach. Vielen Dank!",
         "ElixirOffice kommt von <a href=\"https://github.com/Euro-Office\">Euro-Office</a> und Euro-Office von <a href=\"https://www.onlyoffice.com/\">ONLYOFFICE</a> der Firma Ascensio System SIA.",
-        "Die Symbole in der Oberfläche heißen Colibre. Andreas Kainz und Rizal Muttaqin haben sie für <a href=\"https://www.libreoffice.org/\">LibreOffice</a> gezeichnet (CC0). Einige Symbole, die wir ergänzt haben, folgen den <a href=\"https://github.com/microsoft/fluentui-system-icons\">Fluent UI System Icons</a> (MIT).",
+        "Die Symbole in der Oberfläche heißen Colibre. Andreas Kainz und Rizal Muttaqin haben sie für <a href=\"https://www.libreoffice.org/\">LibreOffice</a> gezeichnet (CC0). Fehlende Symbole haben wir im selben Stil dazugezeichnet, zum Teil nach Motiven der <a href=\"https://github.com/microsoft/fluentui-system-icons\">Fluent UI System Icons</a> (MIT).",
         "Marmota Office steht unter der Lizenz <a href=\"https://github.com/wi-wissen/marmota-office/blob/main/LICENSE\">AGPL-3.0</a>. Der <a href=\"https://github.com/wi-wissen/marmota-office\">Quellcode</a> liegt auf GitHub.",
         "Marmota ist der lateinische Name der Murmeltiere."
       ]
