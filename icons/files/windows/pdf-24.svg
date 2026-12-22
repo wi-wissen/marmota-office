@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+<defs><linearGradient id="blatt" x1="0" y1="0" x2="0.3" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#eaeff5"/></linearGradient></defs>
+<path d="M5 1H14.1q0.9 0 1.53 0.63L20.37 6.1q0.63 0.63 0.63 1.53V21a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V3a2 2 0 0 1 2 -2z" fill="#a3aebb"/>
+<path d="M5 2H13.95q0.45 0 0.765 0.315L19.685 7.15q0.315 0.315 0.315 0.765V21a1 1 0 0 1 -1 1H5a1 1 0 0 1 -1 -1V3a1 1 0 0 1 1 -1z" fill="url(#blatt)"/>
+<path d="M14.91 1.09V6.315a1 1 0 0 0 1 1H20.91z" fill="#d8344a"/>
+<rect x="2" y="9" width="20" height="10" rx="2" fill="#d8344a"/>
+<rect x="5" y="11" width="3" height="1" fill="#fff"/>
+<rect x="5" y="12" width="1" height="1" fill="#fff"/>
+<rect x="8" y="12" width="1" height="1" fill="#fff"/>
+<rect x="5" y="13" width="1" height="1" fill="#fff"/>
+<rect x="8" y="13" width="1" height="1" fill="#fff"/>
+<rect x="5" y="14" width="3" height="1" fill="#fff"/>
+<rect x="5" y="15" width="1" height="1" fill="#fff"/>
+<rect x="5" y="16" width="1" height="1" fill="#fff"/>
+<rect x="10" y="11" width="3" height="1" fill="#fff"/>
+<rect x="10" y="12" width="1" height="1" fill="#fff"/>
+<rect x="13" y="12" width="1" height="1" fill="#fff"/>
+<rect x="10" y="13" width="1" height="1" fill="#fff"/>
+<rect x="13" y="13" width="1" height="1" fill="#fff"/>
+<rect x="10" y="14" width="1" height="1" fill="#fff"/>
+<rect x="13" y="14" width="1" height="1" fill="#fff"/>
+<rect x="10" y="15" width="1" height="1" fill="#fff"/>
+<rect x="13" y="15" width="1" height="1" fill="#fff"/>
+<rect x="10" y="16" width="3" height="1" fill="#fff"/>
+<rect x="15" y="11" width="4" height="1" fill="#fff"/>
+<rect x="15" y="12" width="1" height="1" fill="#fff"/>
+<rect x="15" y="13" width="3" height="1" fill="#fff"/>
+<rect x="15" y="14" width="1" height="1" fill="#fff"/>
+<rect x="15" y="15" width="1" height="1" fill="#fff"/>
+<rect x="15" y="16" width="1" height="1" fill="#fff"/>
+<rect x="6" y="5" width="5" height="1" fill="#e59aa4"/>
+</svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<defs><linearGradient id="blatt" x1="0" y1="0" x2="0.3" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#eaeff5"/></linearGradient></defs>
+<path d="M3.5 1H9.325q0.675 0 1.1475 0.4725L13.5275 4.325q0.4725 0.4725 0.4725 1.1475V13.5a1.5 1.5 0 0 1 -1.5 1.5H3.5a1.5 1.5 0 0 1 -1.5 -1.5V2.5a1.5 1.5 0 0 1 1.5 -1.5z" fill="#a3aebb"/>
+<path d="M3.5 2H9.175q0.225 0 0.3825 0.1575L12.8425 5.375q0.1575 0.1575 0.1575 0.3825V13.5a0.5 0.5 0 0 1 -0.5 0.5H3.5a0.5 0.5 0 0 1 -0.5 -0.5V2.5a0.5 0.5 0 0 1 0.5 -0.5z" fill="url(#blatt)"/>
+<path d="M9.91 1.09V4.315a1 1 0 0 0 1 1H13.91z" fill="#6d7c8f"/>
+<rect x="4" y="4" width="4" height="1" fill="#a7b1bd"/>
+<rect x="4" y="6" width="8" height="1" fill="#a7b1bd"/>
+<rect x="4" y="8" width="3" height="1" fill="#a7b1bd"/>
+<rect x="4" y="10" width="3" height="1" fill="#a7b1bd"/>
+<rect x="4" y="12" width="3" height="1" fill="#a7b1bd"/>
+<rect x="8" y="8" width="5" height="1" fill="#3f4b5b"/>
+<rect x="8" y="12" width="5" height="1" fill="#3f4b5b"/>
+<rect x="10" y="8" width="1" height="5" fill="#3f4b5b"/>
+</svg>

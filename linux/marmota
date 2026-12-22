@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Starts Marmota Office so that slide shows can open on the second display under Wayland.
 here=$(dirname "$(readlink -f "$0")")
-exec "$here/wayland-display" "$here/marmota-office" "$@"
+exec "$here/marmota-display" "$here/marmota-office" "$@"

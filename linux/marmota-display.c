@@ -1,12 +1,14 @@
 /* SPDX-FileCopyrightText: 2026 Marmota Office contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  *
- * wayland-display <program> [arguments]
+ * marmota-display <program> [arguments]
  *
  * Runs a program whose windows can go full screen on a display of its choice. Wayland offers that
  * (xdg_toplevel.set_fullscreen takes an output), but Electron always leaves the output open, so a slide show could never
  * open on the projector. This sits between the program and the compositor, passes everything on unchanged, and only
  * fills in that one field while the file named by MARMOTA_FULLSCREEN_ON holds a position "x y" of a display.
+ * Wayland does not tell a program where its windows are either. The compositor names the display of each window, so the
+ * file named by MARMOTA_WINDOW_ON always holds the position of the display with the window used last.
  *
  * If anything is missing or unusual, the program is started directly.
  */
@@ -26,8 +28,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { CHUNK = 65536, FDS = 28, MAX_OUTPUTS = 16, MAX_WINDOWS = 4096 };
-enum kind { OTHER, REGISTRY, OUTPUT, WM_BASE, XDG_SURFACE, TOPLEVEL };
+enum { CHUNK = 65536, FDS = 28, MAX_OBJECTS = 4096, MAX_ON = 4 };
+enum kind { REGISTRY, OUTPUT, COMPOSITOR, SURFACE, WM_BASE, XDG_SURFACE, TOPLEVEL };
 
 struct stream { /* one direction of a connection */
     unsigned char data[CHUNK * 2];
@@ -35,24 +37,31 @@ struct stream { /* one direction of a connection */
     size_t seen; /* bytes at the front that were already looked at */
     int fds[FDS * 4], count;
 };
-struct object { uint32_t id; enum kind kind; int x, y; };
+struct object {
+    uint32_t id;
+    enum kind kind;
+    int x, y;            /* OUTPUT: its position */
+    uint32_t of;         /* XDG_SURFACE: its surface, TOPLEVEL: its xdg surface */
+    uint32_t on[MAX_ON]; /* SURFACE: the outputs it is on, the newest first */
+};
 
-static struct object objects[MAX_WINDOWS];
+static struct object objects[MAX_OBJECTS];
 static int object_count;
-static const char *wish_file;
+static const char *wish_file, *place_file;
+static uint32_t used_surface; /* of the window that was active last */
 
 static struct object *find(uint32_t id) {
     for (int i = 0; i < object_count; i++) if (objects[i].id == id) return &objects[i];
     return NULL;
 }
 /* ids are reused after an object is gone: the newest meaning wins */
-static void remember(uint32_t id, enum kind kind) {
+static void remember(uint32_t id, enum kind kind, uint32_t of) {
     struct object *o = find(id);
     if (!o) {
-        if (object_count == MAX_WINDOWS) return;
+        if (object_count == MAX_OBJECTS) return;
         o = &objects[object_count++];
     }
-    *o = (struct object){ .id = id, .kind = kind };
+    *o = (struct object){ .id = id, .kind = kind, .of = of };
 }
 static void forget(uint32_t id) {
     struct object *o = find(id);
@@ -73,7 +82,7 @@ static uint32_t wanted_output(void) {
 
 static void look_at_request(unsigned char *m, uint32_t size) {
     uint32_t id = word(m), opcode = word(m + 4) & 0xffff;
-    if (id == 1 && opcode == 1 && size == 12) { remember(word(m + 8), REGISTRY); return; } /* wl_display.get_registry */
+    if (id == 1 && opcode == 1 && size == 12) { remember(word(m + 8), REGISTRY, 0); return; } /* wl_display.get_registry */
     struct object *o = find(id);
     if (!o) return;
     if (o->kind == REGISTRY && opcode == 0 && size >= 24) { /* bind: name, interface, version, new id */
@@ -81,21 +90,58 @@ static void look_at_request(unsigned char *m, uint32_t size) {
         uint32_t length = word(m + 12);
         if (length < 1 || length > size - 24 || interface[length - 1]) return;
         uint32_t new_id = word(m + size - 4);
-        if (!strcmp(interface, "wl_output")) remember(new_id, OUTPUT);
-        else if (!strcmp(interface, "xdg_wm_base")) remember(new_id, WM_BASE);
-    } else if (o->kind == WM_BASE && opcode == 2 && size == 16) remember(word(m + 8), XDG_SURFACE);
-    else if (o->kind == XDG_SURFACE && opcode == 1 && size == 12) remember(word(m + 8), TOPLEVEL);
+        if (!strcmp(interface, "wl_output")) remember(new_id, OUTPUT, 0);
+        else if (!strcmp(interface, "wl_compositor")) remember(new_id, COMPOSITOR, 0);
+        else if (!strcmp(interface, "xdg_wm_base")) remember(new_id, WM_BASE, 0);
+    } else if (o->kind == COMPOSITOR && opcode == 0 && size == 12) remember(word(m + 8), SURFACE, 0);
+    else if (o->kind == WM_BASE && opcode == 2 && size == 16) remember(word(m + 8), XDG_SURFACE, word(m + 12));
+    else if (o->kind == XDG_SURFACE && opcode == 1 && size == 12) remember(word(m + 8), TOPLEVEL, id);
     else if (o->kind == TOPLEVEL && opcode == 11 && size == 12 && word(m + 8) == 0) { /* set_fullscreen(no output) */
         uint32_t output = wanted_output();
         memcpy(m + 8, &output, 4);
     }
 }
 
+/* Writes the position of the display the last used window is on, whenever it changes. */
+static void tell_place(void) {
+    static int x, y, told;
+    struct object *surface = find(used_surface), *output = surface && surface->kind == SURFACE ? find(surface->on[0]) : NULL;
+    if (!place_file || !output || output->kind != OUTPUT || (told && output->x == x && output->y == y)) return;
+    char next[128];
+    snprintf(next, sizeof next, "%s.new", place_file);
+    FILE *f = fopen(next, "we");
+    if (!f) return;
+    fprintf(f, "%d %d", output->x, output->y);
+    if (fclose(f) || rename(next, place_file)) return;
+    x = output->x; y = output->y; told = 1;
+}
+
+/* wl_surface.enter and leave */
+static void move(struct object *surface, uint32_t output, int enter) {
+    uint32_t on[MAX_ON] = { 0 };
+    int n = 0;
+    if (enter) on[n++] = output;
+    for (int i = 0; i < MAX_ON && n < MAX_ON; i++) if (surface->on[i] && surface->on[i] != output) on[n++] = surface->on[i];
+    memcpy(surface->on, on, sizeof on);
+    if (surface->id == used_surface) tell_place();
+}
+
+/* xdg_toplevel.configure: width, height, states */
+static void configure(struct object *toplevel, const unsigned char *m, uint32_t size) {
+    struct object *xdg = find(toplevel->of);
+    uint32_t length = word(m + 16);
+    if (!xdg || xdg->kind != XDG_SURFACE || length > size - 20) return;
+    for (uint32_t i = 0; i + 4 <= length; i += 4) if (word(m + 20 + i) == 4) { used_surface = xdg->of; tell_place(); } /* activated */
+}
+
 static void look_at_event(const unsigned char *m, uint32_t size) {
     uint32_t id = word(m), opcode = word(m + 4) & 0xffff;
     if (id == 1 && opcode == 1 && size == 12) { forget(word(m + 8)); return; } /* wl_display.delete_id */
     struct object *o = find(id);
-    if (o && o->kind == OUTPUT && opcode == 0 && size >= 16) { o->x = (int32_t)word(m + 8); o->y = (int32_t)word(m + 12); }
+    if (!o) return;
+    if (o->kind == SURFACE && opcode < 2 && size == 12) move(o, word(m + 8), opcode == 0);
+    else if (o->kind == TOPLEVEL && opcode == 0 && size >= 20) configure(o, m, size);
+    else if (o->kind == OUTPUT && opcode == 0 && size >= 16) { o->x = (int32_t)word(m + 8); o->y = (int32_t)word(m + 12); }
 }
 
 /* Looks at every complete message; returns how many bytes can be passed on. */
@@ -185,9 +231,9 @@ static int dial(const struct sockaddr_un *a) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) { fprintf(stderr, "usage: wayland-display <program> [arguments]\n"); return 2; }
+    if (argc < 2) { fprintf(stderr, "usage: marmota-display <program> [arguments]\n"); return 2; }
     const char *directory = getenv("XDG_RUNTIME_DIR"), *display = getenv("WAYLAND_DISPLAY");
-    static char folder[80], socket_path[100], wish[100];
+    static char folder[80], socket_path[100], wish[100], place[100];
     struct sockaddr_un real, ours;
     int listener = -1, probe = -1;
     if (!display || !*display) display = "wayland-0";
@@ -196,15 +242,17 @@ int main(int argc, char **argv) {
     if ((size_t)snprintf(folder, sizeof folder, "%s/marmota-XXXXXX", directory) >= sizeof folder || !mkdtemp(folder)) goto direct;
     snprintf(socket_path, sizeof socket_path, "%s/wayland", folder);
     snprintf(wish, sizeof wish, "%s/display", folder);
+    snprintf(place, sizeof place, "%s/window", folder);
     listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (listener < 0 || address(&ours, "", socket_path) || bind(listener, (struct sockaddr *)&ours, sizeof ours) || listen(listener, 16)) { rmdir(folder); goto direct; }
-    wish_file = wish;
+    wish_file = wish; place_file = place;
 
     pid_t program = fork();
     if (program < 0) { unlink(socket_path); rmdir(folder); goto direct; }
     if (program == 0) {
         setenv("WAYLAND_DISPLAY", socket_path, 1);
         setenv("MARMOTA_FULLSCREEN_ON", wish, 1);
+        setenv("MARMOTA_WINDOW_ON", place, 1);
         goto direct;
     }
     signal(SIGINT, SIG_IGN); signal(SIGPIPE, SIG_IGN);
@@ -220,7 +268,7 @@ int main(int argc, char **argv) {
         int client = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
         if (client < 0) continue;
         if (fork() == 0) {
-            prctl(PR_SET_NAME, "wayland-pass");
+            prctl(PR_SET_NAME, "marmota-display");
             close(listener);
             int compositor = dial(&real);
             if (compositor >= 0) serve(client, compositor);
@@ -228,7 +276,7 @@ int main(int argc, char **argv) {
         }
         close(client);
     }
-    unlink(socket_path); unlink(wish); rmdir(folder);
+    unlink(socket_path); unlink(wish); unlink(place); rmdir(folder);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 direct:
     if (listener >= 0) close(listener);

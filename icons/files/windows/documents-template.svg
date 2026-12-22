@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs><linearGradient id="blatt" x1="0" y1="0" x2="0.3" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#eaeff5"/></linearGradient><linearGradient id="ecke" x1="0" y1="0" x2="0.6" y2="1"><stop stop-color="#4fb2ff"/><stop offset="1" stop-color="#1b69cf"/></linearGradient><linearGradient id="zeilen" gradientUnits="userSpaceOnUse" x1="33" y1="32" x2="81" y2="108"><stop stop-color="#4fb2ff"/><stop offset="1" stop-color="#1b69cf"/></linearGradient><linearGradient id="stift" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#8fd0ff"/><stop offset="1" stop-color="#d8f0ff"/></linearGradient></defs>
+<rect x="29" y="18" width="76" height="102" rx="10" fill="#8dbdf0"/>
+<path d="M29 8H64.5q4.5 0 7.65 3.15L91.85 29.5q3.15 3.15 3.15 7.65V100a10 10 0 0 1 -10 10H29a10 10 0 0 1 -10 -10V18a10 10 0 0 1 10 -10z" fill="#b4bdc9"/>
+<path d="M29 10H62.4q3.6 0 6.12 2.52L90.48 33.4q2.52 2.52 2.52 6.12V100a8 8 0 0 1 -8 8H29a8 8 0 0 1 -8 -8V18a8 8 0 0 1 8 -8z" fill="url(#blatt)"/>
+<path d="M68.28 8.72V28.52a8 8 0 0 0 8 8H94.28z" fill="url(#ecke)"/>
+<rect x="33" y="30" width="28" height="10" rx="5" fill="url(#zeilen)"/>
+<rect x="33" y="51" width="48" height="7" rx="3.5" fill="url(#zeilen)"/>
+<rect x="33" y="64.5" width="40" height="7" rx="3.5" fill="url(#zeilen)"/>
+<rect x="33" y="78" width="28" height="7" rx="3.5" fill="url(#zeilen)"/>
+<rect x="33" y="91.5" width="18" height="7" rx="3.5" fill="url(#zeilen)"/>
+<path d="M95 41a11 11 0 0 1 19 11L86 101l-16 11c-3 2-6 0-6-3l3-19z" fill="#fdfdfd" transform="translate(21 12) scale(0.8)" stroke="#fdfdfd" stroke-width="9" stroke-linejoin="round"/>
+<path d="M95 41a11 11 0 0 1 19 11L86 101l-16 11c-3 2-6 0-6-3l3-19z" fill="url(#stift)" transform="translate(21 12) scale(0.8)"/>
+<path d="M67 90l19 11-16 11c-3 2-6 0-6-3z" fill="#08306e" transform="translate(21 12) scale(0.8)"/>
+</svg>

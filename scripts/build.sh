@@ -67,9 +67,9 @@ package() {
   cd "$WORK/app"
   npm ci --no-audit --no-fund
   export CSC_IDENTITY_AUTO_DISCOVERY=false
-  if [ "$1" = linux ]; then # start the app through wayland-display, see linux/
+  if [ "$1" = linux ]; then # start the app through marmota-display, see linux/
     mkdir -p linux-files
-    cc -O2 -Wall -Wextra -o linux-files/wayland-display "$ROOT/linux/wayland-display.c"
+    cc -O2 -Wall -Wextra -o linux-files/marmota-display "$ROOT/linux/marmota-display.c"
     install -m 755 "$ROOT/linux/marmota" linux-files/marmota
   fi
   case "$1" in

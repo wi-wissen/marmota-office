@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs><linearGradient id="blatt" x1="0" y1="0" x2="0.3" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#eaeff5"/></linearGradient><linearGradient id="ecke" x1="0" y1="0" x2="0.6" y2="1"><stop stop-color="#f2606c"/><stop offset="1" stop-color="#bb1531"/></linearGradient><linearGradient id="emblem" x1="0" y1="0" x2="0.6" y2="1"><stop stop-color="#f2606c"/><stop offset="1" stop-color="#bb1531"/></linearGradient></defs>
+<path d="M31 8H74.5q4.5 0 7.65 3.15L103.85 31.5q3.15 3.15 3.15 7.65V110a10 10 0 0 1 -10 10H31a10 10 0 0 1 -10 -10V18a10 10 0 0 1 10 -10z" fill="#b4bdc9"/>
+<path d="M31 10H72.4q3.6 0 6.12 2.52L102.48 35.4q2.52 2.52 2.52 6.12V110a8 8 0 0 1 -8 8H31a8 8 0 0 1 -8 -8V18a8 8 0 0 1 8 -8z" fill="url(#blatt)"/>
+<path d="M78.28 8.72V30.52a8 8 0 0 0 8 8H106.28z" fill="url(#ecke)"/>
+<rect x="35" y="28" width="26" height="7" rx="3.5" fill="#f3cdd2"/>
+<rect x="35" y="42" width="58" height="7" rx="3.5" fill="#f3cdd2"/>
+<rect x="35" y="103" width="40" height="7" rx="3.5" fill="#f3cdd2"/>
+<rect x="12" y="56" width="104" height="40" rx="10" fill="url(#emblem)"/>
+<path transform="translate(38.5 65.5) scale(2.05)" d="M0 10V0H2.700a2.900 2.900 0 0 1 0 5.800H0M8.600 0V10h1.900a5 5 0 0 0 0-10zM18.500 10V0h4.800M18.500 5.100h4.100" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

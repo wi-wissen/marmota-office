@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:42:28 +0000
+Subject: [PATCH] feat(slideshow): presenter view opens on the display with the
+ document, also under Wayland; title centred on GNOME, no icon beside it
+
+---
+ desktop/slideshow.cjs | 14 +++++++++++---
+ desktop/tabs.css      |  4 +++-
+ 2 files changed, 14 insertions(+), 4 deletions(-)
+
+diff --git a/desktop/slideshow.cjs b/desktop/slideshow.cjs
+index e90c1bf..a286ada 100644
+--- a/desktop/slideshow.cjs
++++ b/desktop/slideshow.cjs
+@@ -7,7 +7,7 @@
+ const fs=require('node:fs');
+ const shows=new Map(); // editor window -> {presenter,screen,before,swapped}
+ // Wayland: Electron cannot say which display a window goes full screen on. The release starts the program through
+-// wayland-display, which adds the display whose position stands in this file.
++// marmota-display, which adds the display whose position stands in this file.
+ const wish=process.platform==='linux'&&process.env.MARMOTA_FULLSCREEN_ON;
+ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ let queue=Promise.resolve();
+@@ -27,9 +27,17 @@ function fill(window,display){
+   window.setFullScreen(true);await pause(350);
+  }).catch(()=>{}).then(()=>fs.rmSync(wish,{force:true}));
+ }
+-// Wayland does not tell where a window is either: the presenter gets the built-in or else the main display
++// Wayland does not tell where a window is either; marmota-display writes down the display with the window used last.
++// Without it the presenter gets the built-in or else the main display.
++function worked(displays){
++ try{
++  const [x,y]=fs.readFileSync(process.env.MARMOTA_WINDOW_ON,'utf8').split(' ').map(Number);
++  return displays.find(display=>display.bounds.x===x&&display.bounds.y===y);
++ }catch{return undefined;}
++}
+ function home(show,displays){
+  if(!wish)return show.screen.getDisplayMatching(show.before.bounds);
++ const mine=displays.find(display=>display.id===show.here);if(mine)return mine;
+  return displays.find(display=>display.internal||/\b(eDP|LVDS|DSI)|built-?in/i.test(display.label||''))||show.screen.getPrimaryDisplay();
+ }
+ function place(show,editor){
+@@ -43,7 +51,7 @@ function place(show,editor){
+ }
+ function start(editor,presenter,screen){
+  if(!usable(editor)||!usable(presenter))return;
+- const show={presenter,screen,swapped:false,before:{bounds:editor.getBounds(),normal:editor.getNormalBounds(),maximized:editor.isMaximized(),fullScreen:editor.isFullScreen()}};
++ const show={presenter,screen,swapped:false,here:wish?worked(screen.getAllDisplays())?.id:undefined,before:{bounds:editor.getBounds(),normal:editor.getNormalBounds(),maximized:editor.isMaximized(),fullScreen:editor.isFullScreen()}};
+  shows.set(editor,show);
+  const placed=place(show,editor);
+  if(!placed)presenter.maximize();
+diff --git a/desktop/tabs.css b/desktop/tabs.css
+index 6e2136f..951d708 100644
+--- a/desktop/tabs.css
++++ b/desktop/tabs.css
+@@ -45,5 +45,7 @@ button:disabled{opacity:.5;cursor:default}.compact button:not(:disabled):hover{b
+ :root[data-eo-theme=light]{color-scheme:light;--tab-bg:#f2f3f5;--tab-active:#fff;--tab-text:#252525;--tab-border:#9c9fa5;--eo-module-word:#2B579A;--eo-module-cell:#217346;--eo-module-slide:#C43E1C;--eo-module-pdf:#B30B00}
+ :root[data-eo-theme=dark]{color-scheme:dark;--tab-bg:#23252a;--tab-active:#383b42;--tab-text:#f4f4f4;--tab-border:#888d98;--eo-module-word:#5A82C4;--eo-module-cell:#3E9A6B;--eo-module-slide:#E06A4A;--eo-module-pdf:#D94030}
+ 
+-#single-title[data-has-document=false] .document-icon{display:none}
++/* The title carries no document icon, like Microsoft Office and GNOME; GNOME centres it in the window and sets it bold */
++#single-title .document-icon{display:none}
++[data-platform=linux] #single-title{position:fixed;left:50vw;top:0;height:36px;transform:translateX(-50%);max-width:calc(100vw - 400px);padding:0;font-weight:700}
+ [dir=rtl] [data-quick=undo] svg,[dir=rtl] [data-quick=redo] svg{transform:scaleX(-1)}

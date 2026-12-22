@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs><linearGradient id="blatt" x1="0" y1="0" x2="0.3" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#eaeff5"/></linearGradient><linearGradient id="ecke" x1="0" y1="0" x2="0.6" y2="1"><stop stop-color="#4fcd80"/><stop offset="1" stop-color="#12874f"/></linearGradient><linearGradient id="zellen" gradientUnits="userSpaceOnUse" x1="35" y1="48" x2="93" y2="109"><stop stop-color="#4fcd80"/><stop offset="1" stop-color="#12874f"/></linearGradient><linearGradient id="aktiv" x1="0" y1="0" x2="0.6" y2="1"><stop stop-color="#c4f5cb"/><stop offset="1" stop-color="#86dfa0"/></linearGradient></defs>
+<path d="M31 8H74.5q4.5 0 7.65 3.15L103.85 31.5q3.15 3.15 3.15 7.65V110a10 10 0 0 1 -10 10H31a10 10 0 0 1 -10 -10V18a10 10 0 0 1 10 -10z" fill="#b4bdc9"/>
+<path d="M31 10H72.4q3.6 0 6.12 2.52L102.48 35.4q2.52 2.52 2.52 6.12V110a8 8 0 0 1 -8 8H31a8 8 0 0 1 -8 -8V18a8 8 0 0 1 8 -8z" fill="url(#blatt)"/>
+<path d="M78.28 8.72V30.52a8 8 0 0 0 8 8H106.28z" fill="url(#ecke)"/>
+<rect x="35" y="30" width="26" height="7" rx="3.5" fill="#c2e7cf"/>
+<path d="M43 48H85a8 8 0 0 1 8 8V60.5a2.5 2.5 0 0 1 -2.5 2.5H37.5a2.5 2.5 0 0 1 -2.5 -2.5V56a8 8 0 0 1 8 -8z" fill="#0b6a42"/>
+<path d="M37.5 67H49.1667a2.5 2.5 0 0 1 2.5 2.5V83.5a2.5 2.5 0 0 1 -2.5 2.5H37.5a2.5 2.5 0 0 1 -2.5 -2.5V69.5a2.5 2.5 0 0 1 2.5 -2.5z" fill="url(#zellen)"/>
+<rect x="55.6667" y="67" width="61.3333" height="19" rx="5" fill="url(#aktiv)"/>
+<rect x="62.6667" y="73.5" width="28.2133" height="6" rx="3" fill="#178a52"/>
+<path d="M37.5 90H49.1667a2.5 2.5 0 0 1 2.5 2.5V106.5a2.5 2.5 0 0 1 -2.5 2.5H43a8 8 0 0 1 -8 -8V92.5a2.5 2.5 0 0 1 2.5 -2.5z" fill="url(#zellen)"/>
+<path d="M58.1667 90H69.8333a2.5 2.5 0 0 1 2.5 2.5V106.5a2.5 2.5 0 0 1 -2.5 2.5H58.1667a2.5 2.5 0 0 1 -2.5 -2.5V92.5a2.5 2.5 0 0 1 2.5 -2.5z" fill="url(#zellen)"/>
+<path d="M78.8333 90H90.5a2.5 2.5 0 0 1 2.5 2.5V101a8 8 0 0 1 -8 8H78.8333a2.5 2.5 0 0 1 -2.5 -2.5V92.5a2.5 2.5 0 0 1 2.5 -2.5z" fill="url(#zellen)"/>
+</svg>
