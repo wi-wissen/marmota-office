@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:42:34 +0000
+Subject: [PATCH] feat(shapes): shadows are drawn as soft as the file says
+
+---
+ .../main/lib/elixir-local/Controller.js       |   5 +-
+ .../main/lib/elixir-local/SoftShadow.js       | 103 ++++++++++++++++++
+ 2 files changed, 106 insertions(+), 2 deletions(-)
+ create mode 100644 apps/common/main/lib/elixir-local/SoftShadow.js
+
+diff --git a/apps/common/main/lib/elixir-local/Controller.js b/apps/common/main/lib/elixir-local/Controller.js
+index f4d179f8..efed552f 100644
+--- a/apps/common/main/lib/elixir-local/Controller.js
++++ b/apps/common/main/lib/elixir-local/Controller.js
+@@ -3,8 +3,8 @@
+  * SPDX-License-Identifier: AGPL-3.0-only
+  */
+ (function(factory){
+- if(typeof define==='function'&&define.amd)define(['common/main/lib/elixir-local/Images','common/main/lib/elixir-local/Pdf','common/main/lib/elixir-local/Password','common/main/lib/elixir-local/Operation','common/main/lib/elixir-local/FileNames','common/main/lib/elixir-local/MailMerge'],factory);else factory(window.Common&&window.Common.ElixirLocalImages,window.Common&&window.Common.ElixirLocalPdf,window.Common&&window.Common.ElixirLocalPassword,window.Common&&window.Common.ElixirLocalOperation,window.Common&&window.Common.ElixirLocalFileNames,window.Common&&window.Common.ElixirLocalMailMerge);
+-})(function(Images,Pdf,Password,Operation,FileNames,MailMerge){
++ if(typeof define==='function'&&define.amd)define(['common/main/lib/elixir-local/Images','common/main/lib/elixir-local/Pdf','common/main/lib/elixir-local/Password','common/main/lib/elixir-local/Operation','common/main/lib/elixir-local/FileNames','common/main/lib/elixir-local/MailMerge','common/main/lib/elixir-local/SoftShadow'],factory);else factory(window.Common&&window.Common.ElixirLocalImages,window.Common&&window.Common.ElixirLocalPdf,window.Common&&window.Common.ElixirLocalPassword,window.Common&&window.Common.ElixirLocalOperation,window.Common&&window.Common.ElixirLocalFileNames,window.Common&&window.Common.ElixirLocalMailMerge,window.Common&&window.Common.ElixirSoftShadow);
++})(function(Images,Pdf,Password,Operation,FileNames,MailMerge,SoftShadow){
+  var window=globalThis;
+  'use strict';
+  var emptyImportedImage='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+@@ -280,6 +280,7 @@
+    });
+    // The editor takes the fonts of the document from the list it has now.
+    if(options.beforeDocument)await options.beforeDocument();
++   if(SoftShadow)SoftShadow.install();
+    if(disposed||signal()&&signal().aborted)throw new Error('Conversion cancelled');
+    await new Promise(function(resolve,reject){
+     var currentSignal=signal();
+diff --git a/apps/common/main/lib/elixir-local/SoftShadow.js b/apps/common/main/lib/elixir-local/SoftShadow.js
+new file mode 100644
+index 00000000..40d963e8
+--- /dev/null
++++ b/apps/common/main/lib/elixir-local/SoftShadow.js
+@@ -0,0 +1,103 @@
++/*
++ * SPDX-License-Identifier: AGPL-3.0-only
++ *
++ * The editors draw the shadow of a shape or picture with a hard edge and leave out its blur, which only the file
++ * keeps. This draws it soft: into a small picture of its own, which is kept, so that drawing the page again is cheap.
++ */
++(function(factory){
++ if(typeof define==='function'&&define.amd)define([],factory);
++ else (window.Common=window.Common||{}).ElixirSoftShadow=factory();
++})(function(){
++ 'use strict';
++ var window=globalThis;
++ var EMU=36000,            // per millimetre
++  SIGMA=4,                 // a wider blur is drawn smaller: nobody can tell, and it stays fast
++  PIXELS=12e6;             // of all kept shadows
++ var kept=[],pixels=0,named=0;
++ function forget(entry){var i=kept.indexOf(entry);if(i>=0){kept.splice(i,1);pixels-=entry.canvas.width*entry.canvas.height;}}
++ function canvas(width,height){var c=window.document.createElement('canvas');c.width=width;c.height=height;return c;}
++
++ // The blurred shadow and its place, in pixels of the canvas of graphics; null: nothing to draw softly
++ function picture(shape,graphics,blur){
++  var AscCommon=window.AscCommon,coord=graphics.m_oCoordTransform,base=graphics.m_oBaseTransform,full=coord.CreateDublicate();
++  if(base)full.Multiply(base,AscCommon.MATRIX_ORDER_PREPEND);
++  var scale=Math.sqrt(Math.abs(full.sx*full.sy-full.shx*full.shy)),sigma=blur/EMU/2*scale;
++  if(!(sigma>0.4))return null;
++  // Not shape.bounds: in a text document they are counted from the anchor.
++  var bounds=shape.getGeometryBounds(shape.transform),corners=[[bounds.l,bounds.t],[bounds.r,bounds.t],[bounds.l,bounds.b],[bounds.r,bounds.b]];
++  var xs=corners.map(function(p){return full.TransformPointX(p[0],p[1]);}),ys=corners.map(function(p){return full.TransformPointY(p[0],p[1]);});
++  var pad=Math.ceil(sigma*3+(shape.pen&&shape.pen.w||0)/EMU*scale)+2,x=Math.floor(Math.min.apply(null,xs))-pad,y=Math.floor(Math.min.apply(null,ys))-pad;
++  var width=Math.ceil(Math.max.apply(null,xs))+pad-x,height=Math.ceil(Math.max.apply(null,ys))+pad-y;
++  var small=Math.min(1,SIGMA/sigma),w=Math.ceil(width*small),h=Math.ceil(height*small);
++  if(!(w>0&&h>0&&w*h<PIXELS/2))return null;
++  var m=shape.transform,key=[full.sx,full.shx,full.shy,full.sy,m.sx,m.shx,m.shy,m.sy,blur].map(function(n){return n.toFixed(4);}).join(' ')+' '+w+' '+h;
++  var all=shape.softShadows||(shape.softShadows=[]),entry=all.filter(function(e){return e.key===key&&kept.indexOf(e)>=0;})[0];
++  if(entry){kept.splice(kept.indexOf(entry),1);kept.push(entry);}
++  else{
++   var sharp=canvas(w,h),soft=canvas(w,h),own=new AscCommon.CGraphics();
++   own.init(sharp.getContext('2d'),w,h,w/coord.sx,h/coord.sy);
++   own.m_oCoordTransform=coord.CreateDublicate();
++   own.m_oCoordTransform.tx-=x;own.m_oCoordTransform.ty-=y;
++   ['sx','shx','shy','sy','tx','ty'].forEach(function(n){own.m_oCoordTransform[n]*=small;});
++   own.m_oBaseTransform=base;own.SetIntegerGrid(false);
++   shape.draw(own);
++   var context=soft.getContext('2d');context.filter='blur('+(sigma*small).toFixed(2)+'px)';context.drawImage(sharp,0,0);
++   entry={key:key,canvas:soft};
++   all.filter(function(e){return kept.indexOf(e)<0;}).concat(all.length>3?all.slice(0,1):[]).forEach(function(e){forget(e);all.splice(all.indexOf(e),1);});
++   all.push(entry);kept.push(entry);pixels+=w*h;
++   while(pixels>PIXELS&&kept.length>1)forget(kept[0]);
++  }
++  return {entry:entry,canvas:entry.canvas,x:x,y:y,width:w/small,height:h/small};
++ }
++ // In a PDF the soft shadow is a picture, at 150 dots per inch
++ function url(source){
++  var data=window.atob(source.toDataURL('image/png').split(',')[1]),bytes=new Uint8Array(data.length);
++  for(var i=0;i<data.length;i++)bytes[i]=data.charCodeAt(i);
++  var result=window.URL.createObjectURL(new window.Blob([bytes],{type:'image/png'}));
++  window.setTimeout(function(){window.URL.revokeObjectURL(result);},15*60*1000);
++  // The PDF takes pictures by a name of the document
++  var name='soft-shadow-'+(++named)+'.png';window.AscCommon.g_oDocumentUrls.addImageUrl(name,result);
++  return name;
++ }
++ function intoPdf(shape,graphics,blur){
++  var DOTS=150/25.4,coord=new window.AscCommon.CMatrix();coord.sx=coord.sy=DOTS;
++  var soft=picture(shape,{m_oCoordTransform:coord},blur);
++  if(!soft)return false;
++  if(!soft.entry.url||soft.entry.graphics!==graphics){soft.entry.url=url(soft.canvas);soft.entry.graphics=graphics;}
++  // By its name, not through the pictures the editor has loaded: this one is not among them.
++  var origin=graphics.UseOriginImageUrl;
++  graphics.SaveGrState();graphics.reset();graphics.UseOriginImageUrl=true;
++  try{graphics.drawImage(soft.entry.url,soft.x/DOTS,soft.y/DOTS,soft.width/DOTS,soft.height/DOTS);}
++  finally{graphics.UseOriginImageUrl=origin;graphics.RestoreGrState();}
++  return true;
++ }
++ function install(){
++  var AscFormat=window.AscFormat,proto=AscFormat&&AscFormat.CGraphicObjectBase&&AscFormat.CGraphicObjectBase.prototype;
++  if(!proto||!proto.drawShdw||proto.drawShdw.soft)return !!proto;
++  var hard=proto.drawShdw,bounds=proto.getBoundsByDrawing;
++  proto.drawShdw=function(graphics){
++   var shadow=this.shdwSp&&this.getOuterShdw&&this.getOuterShdw(),context=graphics.m_oContext;
++   var pdf=graphics instanceof window.AscCommon.CDocumentRenderer;
++   if(!shadow||!(shadow.blurRad>0)||!pdf&&(!(graphics instanceof window.AscCommon.CGraphics)||!context||!context.drawImage))return hard.apply(this,arguments);
++   var soft=null;
++   try{
++    this.shdwSp.transform=this.shdwSp.getShdwTransform(shadow,this);this.shdwSp.recalculateBounds();
++    if(pdf){if(intoPdf(this.shdwSp,graphics,shadow.blurRad))return;}
++    else soft=picture(this.shdwSp,graphics,shadow.blurRad);
++   }catch(error){window.console&&console.warn('Soft shadow',error&&error.message);}
++   if(!soft)return hard.apply(this,arguments);
++   context.save();context.setTransform(1,0,0,1,0,0);context.imageSmoothingEnabled=true;
++   context.drawImage(soft.canvas,soft.x,soft.y,soft.width,soft.height);
++   context.restore();
++  };
++  proto.drawShdw.soft=true;
++  // An animated shape is drawn into a picture of this size
++  if(bounds)proto.getBoundsByDrawing=function(){
++   var result=bounds.apply(this,arguments),shadow=this.shdwSp&&this.getOuterShdw&&this.getOuterShdw(),more=shadow&&shadow.blurRad>0?shadow.blurRad/EMU*1.5:0;
++   if(more){result.l-=more;result.t-=more;result.r+=more;result.b+=more;result.x-=more;result.y-=more;result.w+=2*more;result.h+=2*more;}
++   return result;
++  };
++  return true;
++ }
++ return {install:install};
++});

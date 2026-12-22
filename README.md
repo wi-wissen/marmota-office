@@ -16,6 +16,7 @@ Marmota Office is a small fork of [ElixirOffice](https://github.com/leag1234/eli
 - The title bar is part of the window on Linux and Windows, with save, undo and search in it.
 - The ribbon folds step by step when the window gets narrow, and shows extra tabs for what you have selected.
 - Small floating toolbars appear next to the pointer when you select text, also inside a spreadsheet cell, and on a right-click. In presentations, shapes and pictures have their own.
+- Shadows of shapes and pictures are soft, as set in the file: on screen, in the slide show, in print and in PDF files.
 - Presenter View has the layout PowerPoint users know: current slide, next slide, notes, timer and tools. With a second display, the slides open there and your notes stay with you, also under Wayland.
 - Slides play video and sound. YouTube videos can be added too; they are stored in the file the way PowerPoint does it.
 - Files open with the fonts installed on your computer right away, once the app has listed them after its first start.

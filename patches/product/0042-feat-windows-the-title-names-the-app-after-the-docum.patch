@@ -6,8 +6,8 @@ Subject: [PATCH] feat(windows): the title names the app after the document
 ---
  desktop/kinds.cjs |  5 +++--
  desktop/main.cjs  | 11 ++++++++---
- desktop/tabs.js   |  4 +++-
- 3 files changed, 14 insertions(+), 6 deletions(-)
+ desktop/tabs.js   |  2 +-
+ 3 files changed, 12 insertions(+), 6 deletions(-)
 
 diff --git a/desktop/kinds.cjs b/desktop/kinds.cjs
 index 3af35ad..e71fb7d 100644
@@ -73,19 +73,17 @@ index c96470f..9f046fc 100644
      windowCreated:installShellShortcuts,
      windowReplaced:(owner,previous)=>{if(win===previous)win=owner.window;},
 diff --git a/desktop/tabs.js b/desktop/tabs.js
-index 82abdfe..605f645 100644
+index 82abdfe..d14e69e 100644
 --- a/desktop/tabs.js
 +++ b/desktop/tabs.js
-@@ -26,9 +26,11 @@
+@@ -26,9 +26,9 @@
    document.querySelector('#tab-bar').hidden=!compact&&(state.openInTabs===false||state.stripVisible===false);
    list.hidden=compact&&(!state.openInTabs||!state.stripVisible);
    single.hidden=!compact||state.openInTabs&&state.stripVisible;single.dataset.hasDocument=String(!!active?.name);
 -  document.querySelector('#single-name').textContent=String(active?.name||'ElixirOffice').replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'')+(active?.readOnly&&strings.readOnlySuffix?' '+strings.readOnlySuffix:'');
    document.querySelector('#single-dirty').textContent=active?.dirty?'●':'';
    const type=/\.pdf$/i.test(active?.name||'')?'pdf':/\.(xlsx|xls|ods|csv|xltx|xlsm)$/i.test(active?.name||'')?'cell':/\.(pptx|ppt|odp|potx|ppsx)$/i.test(active?.name||'')?'slide':'word';
-+  document.querySelector('#single-name').textContent=String(active?.name||'ElixirOffice').replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'')+(active?.readOnly&&strings.readOnlySuffix?' '+strings.readOnlySuffix:'')
-+   // Windows: the app after the name of the document
-+   +(active?.name&&!state.openInTabs&&document.documentElement.dataset?.platform==='windows'&&strings['appName-'+type]?' – '+strings['appName-'+type]:'');
++  document.querySelector('#single-name').textContent=String(active?.name||'ElixirOffice').replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'')+(active?.readOnly&&strings.readOnlySuffix?' '+strings.readOnlySuffix:'');
    const icon=single.querySelector('svg');icon.setAttribute('class','document-icon t-'+type);icon.querySelector('use').setAttribute('href','/example/local-assets/desktop-home/icons.svg#i-'+type);
    quick.hidden=!compact||!state.quick;
    // Windows shows the icon of the app at the top left, GNOME does not

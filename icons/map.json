@@ -158,7 +158,6 @@
  "common/small/btn-run": "cmd/sc_runmacro.svg",
  "common/small/btn-save": "cmd/sc_save.svg",
  "common/small/btn-save-copy": "cmd/sc_saveas.svg",
- "common/small/btn-select-all": "cmd/sc_selectall.svg",
  "common/small/btn-select-range": "cmd/sc_selecttable.svg",
  "common/small/btn-setmarkers": "cmd/sc_defaultbullet.svg",
  "common/small/btn-setmarkers-rtl": "cmd/rltb/sc_defaultbullet.svg",
