@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Icons of the windows: suite, documents, spreadsheets, presentations (see desktop/kinds.cjs).
 
-appicons.py <icons/app> <target>    writes <kind>.png (Linux) and <kind>.ico (Windows)
+appicons.py <icons/app> <target>    writes <kind>.png (Linux, from gnome/) and <kind>.ico (Windows)
 """
 import pathlib, struct, sys, zlib
 
@@ -57,9 +57,8 @@ def ico(data):
 def write(source, target):
     target.mkdir(parents=True, exist_ok=True)
     for kind in ('suite', 'documents', 'spreadsheets', 'presentations'):
-        data = (source / (kind + '-512.png')).read_bytes()
-        (target / (kind + '.png')).write_bytes(data)
-        (target / (kind + '.ico')).write_bytes(ico(data))
+        (target / (kind + '.png')).write_bytes((source / 'gnome' / (kind + '-512.png')).read_bytes())
+        (target / (kind + '.ico')).write_bytes(ico((source / (kind + '-512.png')).read_bytes()))
 
 
 if __name__ == '__main__': write(*map(pathlib.Path, sys.argv[1:3]))

@@ -120,6 +120,8 @@ def app(folder, built, repo):
     b['fileAssociations'] = associations(folder)
     b['nsis'].update(oneClick=False, perMachine=False, allowElevation=True, artifactName='Marmota-Office-${version}-Setup.${ext}')
     b['nsis'].pop('allowToChangeInstallationDirectory', None)
+    b['nsis']['include'] = 'installer.nsh'
+    shutil.copy(repo / 'windows/installer.nsh', folder / 'installer.nsh')
     (folder / 'package.json').write_text(json.dumps(pkg, indent=2, ensure_ascii=False) + '\n', 'utf8')
     lock = folder / 'package-lock.json'
     if lock.exists():

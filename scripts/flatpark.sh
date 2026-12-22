@@ -15,8 +15,8 @@ url="${3:-https://github.com/wi-wissen/marmota-office/releases/download/v$versio
 sum="$(sha256sum "$1" | cut -d' ' -f1)" size="$(stat -c %s "$1")"
 mkdir -p "$2"
 cp "$ROOT"/flatpak/* "$2/"
-cp "$ROOT/icons/app/suite.svg" "$2/$ID.svg"
-for kind in Documents Spreadsheets Presentations; do cp "$ROOT/icons/app/${kind,}.svg" "$2/$ID.$kind.svg"; done
+cp "$ROOT/icons/app/gnome/suite.svg" "$2/$ID.svg"
+for kind in Documents Spreadsheets Presentations; do cp "$ROOT/icons/app/gnome/${kind,}.svg" "$2/$ID.$kind.svg"; done
 for icon in "$ROOT"/icons/files/gnome/{documents,spreadsheets,presentations}*.svg; do cp "$icon" "$2/$ID.file-$(basename "$icon")"; done
 sed -i -E "/# placeholder/d; s|^( *url: ).*|\1$url|; s|^( *sha256: ).*|\1$sum|; s|^( *size: ).*|\1$size|" "$2/$ID.yml"
 sed -i -E "s|<release version=\"[^\"]*\" date=\"[^\"]*\"|<release version=\"$version\" date=\"$(date -u +%F)\"|" "$2/$ID.metainfo.xml"
