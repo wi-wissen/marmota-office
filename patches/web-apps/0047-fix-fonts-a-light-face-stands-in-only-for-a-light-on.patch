@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:18:15 +0000
+Subject: [PATCH] fix(fonts): a light face stands in only for a light one
+
+---
+ apps/common/main/lib/elixir-localfonts/Core.js | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/apps/common/main/lib/elixir-localfonts/Core.js b/apps/common/main/lib/elixir-localfonts/Core.js
+index f3e98b97..0be0c78c 100644
+--- a/apps/common/main/lib/elixir-localfonts/Core.js
++++ b/apps/common/main/lib/elixir-localfonts/Core.js
+@@ -546,9 +546,23 @@ define([], function () {
+             try { return substitute.apply(this, arguments); }
+             finally { dictionary.FD_UnknownFontSubstitute = usual; }
+         };
++        // The engine takes the nearest widths, which for PT Sans or Gill Sans are those of "Selawik Light": hard to read.
++        // A light face stands in only for a light one.
++        var thin = /\s(thin|hairline|extra ?light|ultra ?light|light)$/i;
++        var notThin = function (name, picked) {
++            var family = picked && picked.m_wsFontName;
++            if (!family || family === name || !thin.test(family) || thin.test(name)) return picked;
++            family = family.replace(thin, '');
++            return A.g_map_font_index[family] !== undefined ? { m_wsFontName: family } : picked;
++        };
+         ['GetFontFileWeb', 'GetFontFile'].forEach(function (fn) {
+-            var orig = FA[fn];
+-            if (typeof orig !== 'function') return;
++            var engineFn = FA[fn];
++            if (typeof engineFn !== 'function') return;
++            var orig = function (name) {
++                var picked = engineFn.apply(this, arguments), better = notThin(name, picked);
++                if (better !== picked && this.FontPickerMap) this.FontPickerMap[name] = better;
++                return better;
++            };
+             FA[fn] = function (name) {
+                 var n = local.byName[name] ? name : LF.resolveName(name);
+                 if (n && A.g_map_font_index[n] !== undefined && A.g_font_infos[A.g_map_font_index[n]].isLocalFont) return { m_wsFontName: n };
