@@ -1,0 +1,38 @@
+# Push a tag such as v0.1.0 (the version of version.json) to build and publish a release.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: test "v$(jq -r .version version.json)" = "$GITHUB_REF_NAME"
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: Marmota-Office-*, path: files, merge-multiple: true }
+      - run: |
+          cd files && ls -l && sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Marmota Office ${GITHUB_REF_NAME#v}" --generate-notes *
+        env: { GH_TOKEN: '${{ github.token }}' }
+  flatpark: # tells FlatPark at once; without it the update waits for their check, twice a day
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions: {}
+    continue-on-error: true
+    steps:
+      - uses: flatpark/publish-action@v1
+        with:
+          app-id: io.github.wi_wissen.MarmotaOffice
+          tag: ${{ github.ref_name }}

@@ -4,10 +4,11 @@ on:
     branches: [main]
     paths-ignore: ['**.md', 'site/**']
   workflow_dispatch:
+  workflow_call: # release.yml
 permissions:
   contents: read
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   prepare:
