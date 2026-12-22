@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 12:07:26 +0000
+Subject: [PATCH] feat(updates): ask once on Windows whether to look for new
+ versions; previews only for users of a preview
+
+---
+ desktop/main.cjs                        | 13 +++++++++++++
+ desktop/preload.cjs                     |  2 ++
+ desktop/release-banner.js               | 24 ++++++++++++++++++++++--
+ desktop/release-notice.cjs              |  2 ++
+ tests/desktop/release-notice.test.cjs   |  4 ++--
+ tests/desktop/release-question.test.cjs | 15 +++++++++++++++
+ 6 files changed, 56 insertions(+), 4 deletions(-)
+ create mode 100644 tests/desktop/release-question.test.cjs
+
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 0a2b81e..46075be 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -1306,6 +1306,19 @@ async function start() {
+    if(value.enabled)void releaseNotice.check();
+    return true;
+   });
++  // Windows has no package manager that updates the app: ask once whether it may look for new versions.
++  let releaseAsked=false;
++  handle('release-question',()=>{
++   if(captureOptions||process.platform!=='win32'||releaseAsked||settings.releaseCheckAnswered===true||releaseNotice.options().enabled)return false;
++   return releaseAsked=true;
++  });
++  handle('release-answer',async value=>{
++   if(captureOptions||typeof value!=='boolean')throw Error('Invalid release-check answer');
++   settings.releaseCheckAnswered=true;
++   if(value){await updateController.configure({enabled:true,automatic:false});void releaseNotice.check();}
++   else await persist();
++   return true;
++  });
+   handle('release-action',async(name,expectedVersion)=>{
+    if(captureOptions)return false;
+    if(name!=='install')return releaseNotice.action(name,expectedVersion);
+diff --git a/desktop/preload.cjs b/desktop/preload.cjs
+index 536433b..75f13db 100644
+--- a/desktop/preload.cjs
++++ b/desktop/preload.cjs
+@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('eoDesktop', Object.freeze({
+   releaseState: () => ipcRenderer.invoke('eo:release-state'),
+   releaseOptions: () => ipcRenderer.invoke('eo:release-options'),
+   releaseSettings: value => ipcRenderer.invoke('eo:release-settings', value),
++  releaseQuestion: () => ipcRenderer.invoke('eo:release-question'),
++  releaseAnswer: value => ipcRenderer.invoke('eo:release-answer', value),
+   releaseAction: (name, version) => ipcRenderer.invoke('eo:release-action', name, version),
+   onQuickAccess: callback => { const listener = (_event, value) => callback(value === true); ipcRenderer.on('eo:quick-access', listener); return () => ipcRenderer.removeListener('eo:quick-access', listener); },
+   onReleaseNotice: callback => { const listener = (_event, value) => callback(value); ipcRenderer.on('eo:release-notice', listener); return () => ipcRenderer.removeListener('eo:release-notice', listener); },
+diff --git a/desktop/release-banner.js b/desktop/release-banner.js
+index 050bd29..d1cd8ec 100644
+--- a/desktop/release-banner.js
++++ b/desktop/release-banner.js
+@@ -1,6 +1,10 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ (() => {
+ 'use strict';
++const questions={
++ en:['May Marmota Office look for new versions?','It then asks GitHub once a day. You can change this in the options at any time.','Yes, look for them','No, thanks'],
++ de:['Darf Marmota Office nach neuen Versionen sehen?','Es fragt dann einmal am Tag bei GitHub nach. Das lässt sich jederzeit in den Optionen ändern.','Ja, nachsehen','Nein, danke'],
++ fr:['Marmota Office peut-il rechercher les nouvelles versions ?','Il interroge alors GitHub une fois par jour. Ce choix peut être modifié à tout moment dans les options.','Oui, rechercher','Non, merci']};
+ function create({document:doc=window.document,bridge,t,path}){
+  const view=doc.defaultView,style=doc.documentElement.style,key='--desktop-release-height',previous=style.getPropertyValue(key);
+  let root=null,current=null,disposed=false,revision=0,lastFocus=doc.activeElement;
+@@ -22,7 +26,7 @@ function create({document:doc=window.document,bridge,t,path}){
+  }
+  function render(value){
+   if(disposed)return;
+-  if(!value||typeof value.version!=='string'||!value.version||value.version.length>128){hide();return;}
++  if(!value||typeof value.version!=='string'||!value.version||value.version.length>128){if(!current?.question)hide();return;}
+   const candidate=value.install,phases=['available','preparing','ready','installing','error'];
+   const install=candidate&&typeof candidate==='object'&&phases.includes(candidate.phase)&&
+    (candidate.percent===null||Number.isInteger(candidate.percent)&&candidate.percent>=0&&candidate.percent<=100)&&
+@@ -61,8 +65,24 @@ function create({document:doc=window.document,bridge,t,path}){
+   if(focusedAction&&!restored)actions.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+   reserve();
+  }
++ // First start on Windows: a question in the same place as the notice, without blocking the work.
++ async function ask(){
++  try{if(await bridge.releaseQuestion?.()!==true||disposed||root)return;}catch{return;}
++  const [title,note,yes,no]=questions[String(doc.documentElement.lang).slice(0,2)]||questions.en;
++  root=doc.createElement('aside');root.className='desktop-release-notice';root.setAttribute('role','status');doc.body.append(root);observer?.observe(root);
++  current={question:true};
++  const body=doc.createElement('div');body.className='desktop-release-body';root.append(body);
++  const text=doc.createElement('strong');text.className='desktop-release-title';text.textContent=title;
++  const more=doc.createElement('p');more.className='desktop-release-state';more.textContent=note;body.append(text,more);
++  const actions=doc.createElement('div');actions.className='desktop-release-actions';root.append(actions);
++  for(const [label,answer] of [[yes,true],[no,false]]){
++   const button=doc.createElement('button');button.type='button';button.className=answer?'btn btn-primary':'btn';button.textContent=label;
++   button.addEventListener('click',()=>{hide();void bridge.releaseAnswer(answer).catch(()=>{});});actions.append(button);
++  }
++  reserve();
++ }
+  const unsubscribe=bridge.onReleaseNotice(value=>{revision++;render(value)});
+- void refresh();
++ void refresh().then(ask);
+  return {render,refresh,dispose(){
+   if(disposed)return;disposed=true;revision++;unsubscribe();hide();doc.removeEventListener('focusin',focus);view.removeEventListener('resize',reserve);
+   if(previous)style.setProperty(key,previous);else style.removeProperty(key);
+diff --git a/desktop/release-notice.cjs b/desktop/release-notice.cjs
+index fbd040a..52ec857 100644
+--- a/desktop/release-notice.cjs
++++ b/desktop/release-notice.cjs
+@@ -42,6 +42,8 @@ function selectRelease(releases,current){
+  let selected=null;
+  for(const release of releases){
+   if(!release||release.draft!==false)continue;
++  // A preview is offered only to those who already use one.
++  if(release.prerelease===true&&!parseVersion(current).pre.length)continue;
+   const version=parseVersion(release.tag_name),url=validReleaseURL(release.html_url);
+   if(!version||!url||url!==PAGE+encodeURIComponent(release.tag_name)||compareVersions(version.version,current)<=0)continue;
+   if(!selected||compareVersions(version.version,selected.version)>0)selected={version:version.version,url};
+diff --git a/tests/desktop/release-notice.test.cjs b/tests/desktop/release-notice.test.cjs
+index d37f417..a693f3b 100644
+--- a/tests/desktop/release-notice.test.cjs
++++ b/tests/desktop/release-notice.test.cjs
+@@ -12,8 +12,8 @@ for(const [a,b,wanted] of [
+ ])test('SemVer precedence '+a+' / '+b,()=>assert.equal(compareVersions(a,b),wanted));
+ for(const bad of ['1.2','01.2.3','1.2.3-01','1.2.3-','1.2.3+','1.2.3/evil','1.2.3\n',{},'1'.repeat(200)])
+  test('invalid release version rejected: '+String(bad).slice(0,30),()=>assert.equal(compareVersions(bad,'0.3.1'),null));
+-test('release selection includes prereleases, compares SemVer, ignores drafts/unsafe links',()=>{
+- const selected=selectRelease([release('v0.3.4-rc.2'),release('v0.3.3'),release('v99.0.0',{draft:true}),release('v90.0.0',{html_url:'https://evil.invalid/'}),release('bad')],'0.3.1');
++test('release selection includes prereleases for users of a prerelease, compares SemVer, ignores drafts/unsafe links',()=>{
++ const selected=selectRelease([release('v0.3.4-rc.2'),release('v0.3.3'),release('v99.0.0',{draft:true}),release('v90.0.0',{html_url:'https://evil.invalid/'}),release('bad')],'0.3.1-rc.1');
+  assert.deepEqual(selected,{version:'0.3.4-rc.2',url:url('v0.3.4-rc.2')});
+  assert.equal(selectRelease([release('v0.3.1'),release('v0.3.0')],'0.3.1'),null);
+  assert.equal(selectRelease({},'0.3.1'),null);
+diff --git a/tests/desktop/release-question.test.cjs b/tests/desktop/release-question.test.cjs
+new file mode 100644
+index 0000000..f786f4e
+--- /dev/null
++++ b/tests/desktop/release-question.test.cjs
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
++const {selectRelease}=require('../../desktop/release-notice.cjs');
++const release=(version,prerelease)=>({tag_name:'v'+version,html_url:'https://github.com/wi-wissen/marmota-office/releases/tag/v'+version,draft:false,prerelease});
++test('a preview is offered only to users of a preview',()=>{
++ const list=[release('0.2.0-beta.1',true),release('0.1.0',false)];
++ assert.equal(selectRelease(list,'0.1.0'),null);
++ assert.equal(selectRelease(list,'0.1.0-beta.1').version,'0.2.0-beta.1');
++ assert.equal(selectRelease([release('0.1.0',false)],'0.1.0-beta.1').version,'0.1.0');
++});
++test('the question is asked on Windows only, once, and never while recording',()=>{
++ const main=fs.readFileSync(path.join(__dirname,'../../desktop/main.cjs'),'utf8');
++ assert.match(main,/handle\('release-question'[\s\S]{0,120}captureOptions\|\|process\.platform!=='win32'\|\|releaseAsked\|\|settings\.releaseCheckAnswered===true/);
++});

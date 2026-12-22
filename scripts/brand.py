@@ -112,10 +112,10 @@ def app(folder, built, repo):
                homepage='https://github.com/wi-wissen/marmota-office', desktopName=APP_ID + '.desktop')
     b = pkg['build']
     b.update(appId=APP_ID, productName=NAME, artifactName='Marmota-Office-${version}-${os}-${arch}.${ext}',
-             buildNumber=str(version['build']), buildVersion='%s.%d' % (version['version'], version['build']))
+             buildNumber=str(version['build']), buildVersion='%s.%d' % (version['version'].split('-')[0], version['build']))  # digits only on Windows
     b['linux'].update(executableName=SLUG, maintainer='Marmota Office contributors', extraFiles=[{'from': 'linux-files', 'to': '.'}])
     b['extraResources'].append({'from': 'apps', 'to': 'apps'})
-    b['mac'].update(bundleShortVersion=version['version'], bundleVersion=str(version['build']))
+    b['mac'].update(bundleShortVersion=version['version'].split('-')[0], bundleVersion=str(version['build']))
     b.pop('appImage', None)
     b['fileAssociations'] = associations(folder)
     b['nsis'].update(oneClick=False, perMachine=False, allowElevation=True, artifactName='Marmota-Office-${version}-Setup.${ext}')
@@ -128,7 +128,7 @@ def app(folder, built, repo):
         lock.write_text(json.dumps(l, indent=2) + '\n', 'utf8')
     head = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     identity = subprocess.run(['node', str(folder / 'build-identity.cjs'), 'create', json.dumps(
-        [version['version'], 'final', version['build'], head, upstream['web-apps']['commit']])], capture_output=True, text=True, check=True).stdout
+        [version['version'].split('-')[0], 'rc' if '-rc.' in version['version'] else 'final', version['build'], head, upstream['web-apps']['commit']])], capture_output=True, text=True, check=True).stdout
     (folder / 'build-info.json').write_text(json.dumps(json.loads(identity), indent=2) + '\n')
     shutil.copy(repo / 'icons/app/suite-512.png', folder / 'icon.png')
     appicons.write(repo / 'icons/app', folder / 'apps')

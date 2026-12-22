@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 12:08:26 +0000
+Subject: [PATCH] feat(ribbon): a wide gallery becomes a button before captions
+ are hidden, like in Excel
+
+---
+ .../main/lib/component/RibbonCollapse.js      | 33 ++++++++++++-------
+ 1 file changed, 21 insertions(+), 12 deletions(-)
+
+diff --git a/apps/common/main/lib/component/RibbonCollapse.js b/apps/common/main/lib/component/RibbonCollapse.js
+index e04eae9b..b16e6cdb 100644
+--- a/apps/common/main/lib/component/RibbonCollapse.js
++++ b/apps/common/main/lib/component/RibbonCollapse.js
+@@ -109,14 +109,14 @@ define([
+ 
+         // show them again, the first of the list first, once no group is collapsed any more
+         showCaptions: function (tab, $panel, avail) {
+-            if ((this.state[tab] || []).length) return false;
++            if (_.some(this.state[tab], function (e) { return !e.early; })) return false;
+             var list = _.filter(this.captioned($panel), function (g) { return $(g).hasClass('elx-compact'); }), changed = false;
+             while (list.length) {
+                 var $g = $(list.shift()).removeClass('elx-compact');
+-                if (this.need($panel) > avail) { $g.addClass('elx-compact'); break; }
++                if (this.need($panel) > avail) { $g.addClass('elx-compact'); return changed; }
+                 changed = true;
+             }
+-            return changed;
++            return this.expandFitting(tab, $panel, avail, true) || changed;
+         },
+ 
+         collapse: function (tab, $panel, seg) {
+@@ -195,10 +195,23 @@ define([
+             _.each(this.state, function (list) { _.each(list, function (e) { e !== except && e.$pop.is(':visible') && me.hidePopup(e); }); });
+         },
+ 
+-        // expand what fits again, in the reverse order of collapsing
+-        expandFitting: function (tab, $panel, avail) {
++        // a wide gallery (data-collapse-first) becomes a button before any caption is hidden
++        collapseEarly: function (tab, $panel, avail) {
++            var changed = false, seg;
++            var early = function (sg) { return $(sg.groups).filter('[data-collapse-first]').length > 0; };
++            while (this.need($panel) > avail && (seg = _.find(this.segments($panel), early))) {
++                this.collapse(tab, $panel, seg);
++                _.last(this.state[tab]).early = true;
++                changed = true;
++            }
++            return changed;
++        },
++
++        // expand what fits again, in the reverse order of collapsing; the early ones only after the captions
++        expandFitting: function (tab, $panel, avail, early) {
+             var e, changed = false;
+             while ((e = _.last(this.state[tab] || []))) {
++                if (e.early && !early) break;
+                 if (this.need($panel) - e.$ph.outerWidth(true) - (e.$sep ? e.$sep.outerWidth(true) : 0) + e.width > avail) break;
+                 this.expand(tab, e);
+                 changed = true;
+@@ -206,7 +219,7 @@ define([
+             return changed;
+         },
+ 
+-        // one pass on the active panel: collapse from the right, expand from the left
++        // one pass on the active panel
+         update: function ($panel) {
+             if (!$panel || !$panel.length || !$panel.is(':visible') || this.busy) return false;
+             var tab = $panel.attr('data-tab'), changed = false, guard = 0;
+@@ -214,18 +227,14 @@ define([
+             try {
+                 var avail = this.available($panel);
+                 changed = this.expandFitting(tab, $panel, avail) || changed;
++                changed = this.collapseEarly(tab, $panel, avail) || changed;
+                 changed = this.hideCaptions($panel, avail) || changed;
+                 // collapse while it does not fit (the right-most expanded group first)
+                 guard = 0;
+                 while (this.need($panel) > avail && guard++ < 50) {
+                     var segs = this.segments($panel);
+                     if (segs.length < 2) break; // the first group stays, the stock overflow takes over
+-                    // a group marked data-collapse-first (e.g. a wide gallery) goes before the right-most one
+-                    var pick = segs[segs.length - 1];
+-                    for (var i = segs.length - 1; i > 0; i--) {
+-                        if ($(segs[i].groups).filter('[data-collapse-first]').length) { pick = segs[i]; break; }
+-                    }
+-                    this.collapse(tab, $panel, pick);
++                    this.collapse(tab, $panel, _.last(segs));
+                     changed = true;
+                 }
+                 changed = this.showCaptions(tab, $panel, avail) || changed;

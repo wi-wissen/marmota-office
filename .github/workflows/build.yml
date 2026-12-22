@@ -44,7 +44,13 @@ jobs:
           name: Marmota-Office-${{ matrix.target }}
           path: |
             work/app/dist/*.exe
-            work/app/dist/*.zip
             work/app/dist/*.tar.gz
+          retention-days: 30
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.target == 'windows'
+        with:
+          name: Marmota-Office-windows-without-installation
+          path: work/app/dist/*.zip
           retention-days: 30
           compression-level: 0

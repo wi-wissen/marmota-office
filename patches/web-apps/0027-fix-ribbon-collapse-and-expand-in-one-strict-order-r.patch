@@ -1,0 +1,218 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 12:07:18 +0000
+Subject: [PATCH] fix(ribbon): collapse and expand in one strict order; room
+ for the captions of the clipboard
+
+---
+ .../main/lib/component/RibbonCollapse.js      | 51 +++++++------------
+ .../main/resources/less/elixir-ribbon.less    |  4 +-
+ .../main/app/template/Toolbar.template        | 10 ++--
+ .../main/app/elixir-slide/Ribbon.js           |  8 +--
+ .../main/app/template/Toolbar.template        |  6 +--
+ 5 files changed, 31 insertions(+), 48 deletions(-)
+
+diff --git a/apps/common/main/lib/component/RibbonCollapse.js b/apps/common/main/lib/component/RibbonCollapse.js
+index 56aa7c88..e04eae9b 100644
+--- a/apps/common/main/lib/component/RibbonCollapse.js
++++ b/apps/common/main/lib/component/RibbonCollapse.js
+@@ -5,12 +5,13 @@
+  * Common.UI.RibbonCollapse: Office-like responsive ribbon.
+  *
+  * When the active ribbon panel is too wide for the window, the small buttons
+- * first lose their captions, group by group from right to left (.elx-compact).
++ * first lose their captions (.elx-compact): the clipboard, then the other groups
++ * from right to left. A group marked data-keep-captions skips this step.
+  * Only when that is not enough, its groups (the runs
+  * of .group between two separators, as labelled by the toolbar) collapse into a
+  * single drop-down button carrying the group name, from right to left, like
+  * Office. Clicking that button opens the group's own controls in a pop-up below
+- * it. Groups expand again, from left to right, when room comes back. The stock
++ * it. Groups expand again, in the reverse order, when room comes back. The stock
+  * overflow of Mixtbar (captions hidden, then a "More" pop-up) remains the last
+  * resort when even the collapsed panel does not fit.
+  *
+@@ -77,9 +78,10 @@ define([
+             return $box.width() - stat - 12;
+         },
+ 
+-        // groups of the panel with small buttons that have both an icon and a caption
++        // groups of the panel with small buttons that have both an icon and a caption, in the
++        // order in which the captions come back
+         captioned: function ($panel) {
+-            return $panel.children('.group').not('.elx-collapsed-group, .elx-hidden-group').filter(function () {
++            var $list = $panel.children('.group').not('.elx-collapsed-group, .elx-hidden-group, [data-keep-captions]').filter(function () {
+                 if ($(this).css('display') === 'none') return false;
+                 var found = false;
+                 $(this).find('.btn-toolbar:not(.x-huge) > .caption').each(function () {
+@@ -92,11 +94,12 @@ define([
+                 });
+                 return found;
+             });
++            return $list.not('[data-group=clipboard]').get().concat($list.filter('[data-group=clipboard]').get());
+         },
+ 
+-        // hide captions, from right to left, until the panel fits
++        // hide captions, the last of the list first, until the panel fits
+         hideCaptions: function ($panel, avail) {
+-            var list = this.captioned($panel).not('.elx-compact').get(), changed = false;
++            var list = _.reject(this.captioned($panel), function (g) { return $(g).hasClass('elx-compact'); }), changed = false;
+             while (list.length && this.need($panel) > avail) {
+                 $(list.pop()).addClass('elx-compact');
+                 changed = true;
+@@ -104,10 +107,10 @@ define([
+             return changed;
+         },
+ 
+-        // show them again, from left to right, once no group is collapsed any more
++        // show them again, the first of the list first, once no group is collapsed any more
+         showCaptions: function (tab, $panel, avail) {
+             if ((this.state[tab] || []).length) return false;
+-            var list = this.captioned($panel).filter('.elx-compact').get(), changed = false;
++            var list = _.filter(this.captioned($panel), function (g) { return $(g).hasClass('elx-compact'); }), changed = false;
+             while (list.length) {
+                 var $g = $(list.shift()).removeClass('elx-compact');
+                 if (this.need($panel) > avail) { $g.addClass('elx-compact'); break; }
+@@ -192,32 +195,14 @@ define([
+             _.each(this.state, function (list) { _.each(list, function (e) { e !== except && e.$pop.is(':visible') && me.hidePopup(e); }); });
+         },
+ 
+-        // expand, from left to right, every collapsed group that fits again
++        // expand what fits again, in the reverse order of collapsing
+         expandFitting: function (tab, $panel, avail) {
+-            var me = this, changed = false,
+-                order = _.sortBy((this.state[tab] || []).slice(), function (e) {
+-                    // groups marked data-collapse-first come back last
+-                    return ($(e.seg.groups).filter('[data-collapse-first]').length ? 100000 : 0) + e.$ph.index();
+-                });
+-            _.each(order, function (e) {
+-                var need = me.need($panel) - (e.$ph.outerWidth(true) + (e.$sep ? e.$sep.outerWidth(true) : 0)) + e.width;
+-                if (need > avail && !$(e.seg.groups).filter('[data-collapse-first]').length) {
+-                    // make room by collapsing the groups marked data-collapse-first (galleries) instead
+-                    var first = _.filter(me.segments($panel), function (sg) { return $(sg.groups).filter('[data-collapse-first]').length; }),
+-                        saving = 0;
+-                    _.each(first, function (sg) { _.each(sg.nodes, function (n) {
+-                        var $n = $(n);
+-                        saving += $n.hasClass('flex') ? (parseFloat($n.css('min-width')) || 0) : $n.outerWidth(true);
+-                    }); saving -= 72; });
+-                    if (first.length && need - saving <= avail) {
+-                        _.each(first, function (sg) { me.collapse(tab, $panel, sg); });
+-                        need = me.need($panel) - (e.$ph.outerWidth(true) + (e.$sep ? e.$sep.outerWidth(true) : 0)) + e.width;
+-                    }
+-                }
+-                if (need > avail) return;
+-                me.expand(tab, e);
++            var e, changed = false;
++            while ((e = _.last(this.state[tab] || []))) {
++                if (this.need($panel) - e.$ph.outerWidth(true) - (e.$sep ? e.$sep.outerWidth(true) : 0) + e.width > avail) break;
++                this.expand(tab, e);
+                 changed = true;
+-            });
++            }
+             return changed;
+         },
+ 
+@@ -243,8 +228,6 @@ define([
+                     this.collapse(tab, $panel, pick);
+                     changed = true;
+                 }
+-                // a big group may have gone: smaller ones collapsed before it can come back
+-                changed && this.expandFitting(tab, $panel, avail);
+                 changed = this.showCaptions(tab, $panel, avail) || changed;
+             } finally {
+                 this.busy = false;
+diff --git a/apps/common/main/resources/less/elixir-ribbon.less b/apps/common/main/resources/less/elixir-ribbon.less
+index 433faf19..d1f4f656 100644
+--- a/apps/common/main/resources/less/elixir-ribbon.less
++++ b/apps/common/main/resources/less/elixir-ribbon.less
+@@ -264,8 +264,8 @@
+ }
+ 
+ // the step before a group collapses: small buttons show their icons only
+-#toolbar .toolbar .group.elx-compact .elx-small-caption {
+-    display: none;
++#toolbar .toolbar .group.elx-compact .btn-toolbar .elx-small-caption {
++    display: none !important; // some captions are inline-block by a stronger rule
+ }
+ 
+ // Clipboard: Cut, Copy and Format Painter below each other, the same in all three editors
+diff --git a/apps/documenteditor/main/app/template/Toolbar.template b/apps/documenteditor/main/app/template/Toolbar.template
+index 3809c388..0099c497 100644
+--- a/apps/documenteditor/main/app/template/Toolbar.template
++++ b/apps/documenteditor/main/app/template/Toolbar.template
+@@ -29,13 +29,13 @@
+                     <span class="btn-slot text x-huge" id="slot-btn-paste"></span>
+                     <div class="elset-column elx-rows3">
+                         <div class="elset">
+-                            <span class="btn-slot" id="slot-btn-cut"></span>
++                            <span class="btn-slot text" id="slot-btn-cut"></span>
+                         </div>
+                         <div class="elset">
+-                            <span class="btn-slot" id="slot-btn-copy"></span>
++                            <span class="btn-slot text" id="slot-btn-copy"></span>
+                         </div>
+                         <div class="elset">
+-                            <span class="btn-slot" id="slot-btn-copystyle"></span>
++                            <span class="btn-slot text" id="slot-btn-copystyle"></span>
+                         </div>
+                     </div>
+                 </div>
+@@ -83,9 +83,9 @@
+                     </div>
+                 </div>
+                 <div class="separator long"></div>
+-                <div class="group small flex field-styles" data-collapse-icon="btn-big-styles" id="slot-field-styles" style="min-width: 151px;width: 100%; " data-group-width="100%" data-group="styles" data-launcher="styles"></div>
++                <div class="group small flex field-styles" data-collapse-icon="btn-big-styles" id="slot-field-styles" style="min-width: 329px;width: 100%; " data-group-width="100%" data-group="styles" data-launcher="styles"></div>
+                 <div class="separator long"></div>
+-                <div class="group small group-editing" data-group="editing">
++                <div class="group small group-editing" data-group="editing" data-keep-captions="1">
+                     <div class="elset">
+                         <span class="btn-slot text" id="slot-btn-find"></span>
+                         <span class="btn-slot text" id="slot-btn-replace"></span>
+diff --git a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+index 594a5cd6..fefc3bf7 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
++++ b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+@@ -101,9 +101,9 @@ define([
+             var $clip = this.group('clipboard', 'group-clipboard').append(
+                 $static.find('#slot-btn-paste').attr('class', 'btn-slot text x-huge'),
+                 $('<div class="elset-column elx-rows3"></div>').append(
+-                    $('<div class="elset"></div>').append($static.find('#slot-btn-cut')),
+-                    $('<div class="elset"></div>').append($static.find('#slot-btn-copy')),
+-                    $('<div class="elset"></div>').append($static.find('#slot-btn-copystyle'))));
++                    $('<div class="elset"></div>').append($static.find('#slot-btn-cut').addClass('text')),
++                    $('<div class="elset"></div>').append($static.find('#slot-btn-copy').addClass('text')),
++                    $('<div class="elset"></div>').append($static.find('#slot-btn-copystyle').addClass('text'))));
+             $first.before($clip, this.sep());
+ 
+             // Slides: New Slide (large, layouts gallery), Layout, Reset
+@@ -137,7 +137,7 @@ define([
+ 
+             // Editing: Find, Replace, Select
+             var $edit = $home.find('#slot-btn-replace').closest('.group');
+-            $edit.attr('data-group', 'editing');
++            $edit.attr({'data-group': 'editing', 'data-keep-captions': 1});
+             $edit.children('.elset').first().prepend(this.slot('slot-elx-find', 'text'));
+             $edit.find('#slot-btn-replace, #slot-btn-select-all').addClass('text');
+             $edit.find('#slot-btn-replace').appendTo($('<div class="elset"></div>').insertAfter($edit.children('.elset').first()));
+diff --git a/apps/spreadsheeteditor/main/app/template/Toolbar.template b/apps/spreadsheeteditor/main/app/template/Toolbar.template
+index 927d9b4e..ca808fdb 100644
+--- a/apps/spreadsheeteditor/main/app/template/Toolbar.template
++++ b/apps/spreadsheeteditor/main/app/template/Toolbar.template
+@@ -29,13 +29,13 @@
+                     <span class="btn-slot text x-huge" id="slot-btn-paste"></span>
+                     <div class="elset-column elx-rows3">
+                         <div class="elset">
+-                            <span class="btn-slot" id="slot-btn-cut"></span>
++                            <span class="btn-slot text" id="slot-btn-cut"></span>
+                         </div>
+                         <div class="elset">
+-                            <span class="btn-slot" id="slot-btn-copy"></span>
++                            <span class="btn-slot text" id="slot-btn-copy"></span>
+                         </div>
+                         <div class="elset">
+-                            <span class="btn-slot" id="slot-btn-copystyle"></span>
++                            <span class="btn-slot text" id="slot-btn-copystyle"></span>
+                         </div>
+                     </div>
+                 </div>

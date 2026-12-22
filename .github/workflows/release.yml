@@ -1,4 +1,5 @@
 # Push a tag such as v0.1.0 (the version of version.json) to build and publish a release.
+# A version with a suffix, such as v0.1.0-rc.1 (build 1), becomes a pre-release and is not reported to FlatPark.
 name: Release
 on:
   push:
@@ -24,10 +25,12 @@ jobs:
         with: { pattern: Marmota-Office-*, path: files, merge-multiple: true }
       - run: |
           cd files && ls -l && sha256sum * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Marmota Office ${GITHUB_REF_NAME#v}" --generate-notes *
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag $kind --title "Marmota Office ${GITHUB_REF_NAME#v}" --generate-notes *
         env: { GH_TOKEN: '${{ github.token }}' }
   flatpark: # tells FlatPark at once; without it the update waits for their check, twice a day
     needs: publish
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     permissions: {}
     continue-on-error: true
