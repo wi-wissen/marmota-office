@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+@font-face { font-family: Figtree; src: url(/assets/fonts/figtree-subset.woff2) format("woff2"); font-weight: 300 900; font-display: swap }
+* { box-sizing: border-box; min-width: 0 }
+html { color-scheme: light }
+body { margin: 0; overflow-x: clip; font: 17px/1.55 Figtree, system-ui, sans-serif; color: #1d2126; background: #fff }
+h1, h2, p, figure, fieldset { margin: 0 }
+fieldset { border: 0; padding: 0 }
+img { max-width: 100%; height: auto; display: block }
+a { color: inherit; text-underline-offset: 3px }
+:focus-visible { outline: 3px solid #1d2126; outline-offset: 3px; border-radius: 4px }
+.nb { overflow-wrap: anywhere }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+.languages { display: flex; justify-content: flex-end; gap: 6px; padding: 12px 20px 0; font-size: 15px }
+.languages a { padding: 8px 10px; border-radius: 8px; color: #535b64; text-decoration: none }
+.languages a:hover { text-decoration: underline }
+.languages [aria-current] { color: #1d2126; font-weight: 650 }
+
+header { text-align: center; padding: 20px 20px 44px }
+header img { margin: 0 auto 18px }
+h1 { font-size: clamp(36px, 5vw, 52px); line-height: 1.05; font-weight: 650; letter-spacing: -.02em }
+.lead { margin: 14px auto 26px; font-size: 20px; max-width: 30em; text-wrap: balance }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 8px 26px; background: #1d2126; color: #fff; border-radius: 10px; font-weight: 650; text-decoration: none }
+.button:hover { background: #3a414a }
+.note { font-size: 15px; color: #535b64; margin: 16px auto 0; text-wrap: balance }
+
+.apps { background: #e3effc; padding: 0 20px 48px; transition: background .25s }
+.pick { display: flex; justify-content: center; gap: clamp(4px, 3vw, 40px); padding: 26px 0 22px }
+.pick span { position: relative; display: flex }
+.pick input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer }
+.pick label { display: grid; justify-items: center; align-content: start; gap: 8px; padding: 12px 18px 10px; border-radius: 14px; font-weight: 600; font-size: 16px; line-height: 1.25; text-align: center }
+.pick input:hover + label { background: #ffffff80 }
+.pick input:checked + label { background: #fff }
+.pick input:focus-visible + label { outline: 3px solid #1d2126; outline-offset: 3px }
+.pane { max-width: 1040px; margin: 0 auto; display: grid; gap: 20px }
+.pane > p { text-align: center }
+figure a { display: block; border-radius: 12px; overflow: hidden; background: #f0f1f3; box-shadow: 0 0 0 1px #0000001f, 0 18px 45px #0b1a2e30 }
+figure a img { width: 100% }
+figure + figure { margin-top: 28px }
+figcaption { max-width: 60ch; margin: 24px auto 0; text-align: center; text-wrap: balance }
+
+/* The radio buttons switch the panes without a script. Old browsers show all panes. */
+#documents:checked + label { color: #1b63c4 }
+#spreadsheets:checked + label { color: #11764a }
+#presentations:checked + label { color: #b8430a }
+@supports selector(:has(*)) {
+  .pane { display: none }
+  .apps:has(#documents:checked) .documents, .apps:has(#spreadsheets:checked) .spreadsheets, .apps:has(#presentations:checked) .presentations { display: grid }
+  .apps:has(#spreadsheets:checked) { background: #def3e6 }
+  .apps:has(#presentations:checked) { background: #fdeadb }
+}
+
+.about { max-width: 1080px; margin: 0 auto; padding: 48px 20px 0; display: grid; grid-template-columns: 1fr 2fr; gap: 20px 48px }
+.about h2 { font-size: 24px; line-height: 1.2; font-weight: 650; text-wrap: balance }
+.about div { display: grid; gap: 10px; max-width: 62ch }
+footer { max-width: 1080px; margin: 0 auto; padding: 48px 20px 64px; font-size: 15px; color: #535b64 }
+footer p { border-top: 1px solid #dfe3e7; padding-top: 20px }
+
+.missing { min-height: 90vh; display: grid; place-content: center; text-align: center; padding: 20px }
+.missing img { margin: 0 auto 18px }
+.missing p { margin-top: 14px }
+
+@media (max-width: 600px) {
+  .languages { justify-content: center; padding-inline: 8px }
+  .about { grid-template-columns: 1fr }
+  .pick { gap: 2px }
+  .pick label { padding: 10px 8px; font-size: 14px }
+  .pick label img { width: 48px }
+  .apps { padding-inline: 12px }
+  .note br { display: none }
+}
+@media (prefers-reduced-motion: reduce) { .apps { transition: none } }

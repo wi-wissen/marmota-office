@@ -1,0 +1,65 @@
+{
+  "path": "/de/",
+  "locale": "de_DE",
+  "name": "Deutsch",
+  "title": "Marmota Office, ein freies Office, das dir vertraut ist",
+  "lead": "Ein freies Office, das dir vertraut ist: Texte, Tabellen und Präsentationen.",
+  "description": "Ein freies Office, das dir vertraut ist: Texte, Tabellen und Präsentationen. Quelloffen, für Linux und Windows 11, in Entwicklung.",
+  "ogAlt": "Das Murmeltier von Marmota Office neben einem Fenster mit einem Text über Murmeltiere",
+  "languages": "Sprache",
+  "pending": {
+    "button": "Downloads auf GitHub",
+    "note": "Noch gibt es keine fertige Ausgabe. Die erste Version ist in Vorbereitung: <br>für Linux als Flatpak über <a href=\"https://flatpark.org\">Flatpark</a>, für Windows 11 als Installer."
+  },
+  "released": {
+    "button": "Version {release} herunterladen",
+    "note": "Für Linux als Flatpak über <a href=\"https://flatpark.org\">Flatpark</a> (<span class=\"nb\">io.github.wi_wissen.MarmotaOffice</span>), für Windows 11 als Installer."
+  },
+  "choose": "Programm auswählen",
+  "enlarge": "In voller Größe öffnen",
+  "apps": {
+    "documents": {
+      "name": "Texte",
+      "text": "Briefe, Arbeitsblätter und Aufsätze schreiben.",
+      "shots": [{ "image": "documents", "alt": "Ein Arbeitsblatt über Murmeltiere in Marmota Office. Über der Seite liegen Register und Werkzeuge für Schrift, Absatz und Formatvorlagen." }]
+    },
+    "spreadsheets": {
+      "name": "Tabellen",
+      "text": "Listen führen, rechnen und Diagramme zeichnen.",
+      "shots": [{ "image": "spreadsheets", "alt": "Eine Tabelle mit dem Gewicht von sieben Murmeltieren im Oktober und im April, daneben ein Säulendiagramm." }]
+    },
+    "presentations": {
+      "name": "Präsentationen",
+      "text": "Folien gestalten und zeigen.",
+      "shots": [
+        { "image": "presentations", "alt": "Eine Präsentation über Murmeltiere. Links stehen die Folien, die ausgewählte Folie zeigt die vier Jahreszeiten." },
+        { "image": "presenter", "alt": "Die Referentenansicht mit aktueller Folie, nächster Folie, Notizen, Uhr und Werkzeugen.", "caption": "Die Referentenansicht zeigt dir die aktuelle Folie, die nächste, deine Notizen und die Zeit. Mit einem zweiten Bildschirm sieht das Publikum nur die Folie." }
+      ]
+    }
+  },
+  "sections": [
+    {
+      "title": "Was dir vertraut ist",
+      "text": [
+        "Die Werkzeuge liegen oben in Registern. Speichern, Rückgängig und Suche sitzen in der Titelleiste.",
+        "Texte sind blau, Tabellen grün und Präsentationen orange. So siehst du sofort, wo du gerade bist.",
+        "Dateien in den Formaten .docx, .xlsx und .pptx öffnest du direkt.",
+        "Auf Deutsch steht F für fett und K für kursiv.",
+        "KI bleibt unsichtbar, bis du in den Optionen selbst einen Dienst einrichtest.",
+        "Marmota Office entsteht mit Blick auf den Unterricht, passt aber genauso gut an andere Orte."
+      ]
+    },
+    {
+      "title": "Worauf es aufbaut",
+      "text": [
+        "Die meiste Arbeit steckt in <a href=\"https://github.com/leag1234/elixiroffice\">ElixirOffice</a>. Marmota Office ist ein kleiner Fork davon und ändert nur wenige Dinge. Was das Programm alles kann, liest du am besten dort nach. Vielen Dank!",
+        "ElixirOffice kommt von <a href=\"https://github.com/Euro-Office\">Euro-Office</a> und Euro-Office von <a href=\"https://www.onlyoffice.com/\">ONLYOFFICE</a> der Firma Ascensio System SIA.",
+        "Die Symbole in der Oberfläche heißen Colibre. Andreas Kainz und Rizal Muttaqin haben sie für <a href=\"https://www.libreoffice.org/\">LibreOffice</a> gezeichnet (CC0). Einige Symbole, die wir ergänzt haben, folgen den <a href=\"https://github.com/microsoft/fluentui-system-icons\">Fluent UI System Icons</a> (MIT).",
+        "Marmota Office steht unter der Lizenz <a href=\"https://github.com/wi-wissen/marmota-office/blob/main/LICENSE\">AGPL-3.0</a>. Der <a href=\"https://github.com/wi-wissen/marmota-office\">Quellcode</a> liegt auf GitHub.",
+        "Marmota ist der lateinische Name der Murmeltiere."
+      ]
+    }
+  ],
+  "legal": "Marmota Office gehört nicht zu ElixirOffice, Euro-Office, Ascensio System SIA, The Document Foundation oder Microsoft und wird von ihnen nicht unterstützt. Schrift auf dieser Seite: Figtree (<a href=\"/assets/fonts/OFL.txt\">SIL OFL 1.1</a>).",
+  "notFound": "Diese Seite gibt es nicht."
+}

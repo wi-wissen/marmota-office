@@ -1,0 +1,64 @@
+{
+  "path": "/fr/",
+  "locale": "fr_FR",
+  "name": "Français",
+  "title": "Marmota Office, une suite bureautique libre et familière",
+  "lead": "Une suite bureautique libre et familière : documents, feuilles de calcul et présentations.",
+  "description": "Une suite bureautique libre et familière : documents, feuilles de calcul et présentations. Pour Linux et Windows 11, en cours de développement.",
+  "ogAlt": "La marmotte de Marmota Office à côté d’une fenêtre avec un document sur les marmottes",
+  "languages": "Langue",
+  "pending": {
+    "button": "Téléchargements sur GitHub",
+    "note": "Il n’y a pas encore de version publiée. La première est en préparation : <br>pour Linux en Flatpak via <a href=\"https://flatpark.org\">Flatpark</a>, pour Windows 11 avec un programme d’installation."
+  },
+  "released": {
+    "button": "Télécharger la version {release}",
+    "note": "Pour Linux en Flatpak via <a href=\"https://flatpark.org\">Flatpark</a> (<span class=\"nb\">io.github.wi_wissen.MarmotaOffice</span>), pour Windows 11 avec un programme d’installation."
+  },
+  "choose": "Choisir un programme",
+  "enlarge": "Ouvrir en taille réelle",
+  "apps": {
+    "documents": {
+      "name": "Documents",
+      "text": "Écrire des lettres, des fiches et des rédactions.",
+      "shots": [{ "image": "documents", "alt": "Une fiche sur les marmottes dans Marmota Office. Au-dessus de la page, des onglets et des outils pour la police, le paragraphe et les styles." }]
+    },
+    "spreadsheets": {
+      "name": "Feuilles de calcul",
+      "text": "Tenir des listes, calculer et tracer des graphiques.",
+      "shots": [{ "image": "spreadsheets", "alt": "Un tableau avec le poids de sept marmottes en octobre et en avril, et un graphique à barres à côté." }]
+    },
+    "presentations": {
+      "name": "Présentations",
+      "text": "Créer des diapositives et les présenter.",
+      "shots": [
+        { "image": "presentations", "alt": "Une présentation sur les marmottes. Les diapositives sont à gauche, celle qui est sélectionnée montre les quatre saisons." },
+        { "image": "presenter", "alt": "Le mode Présentateur avec la diapositive actuelle, la suivante, les notes, un chronomètre et des outils.", "caption": "Le mode Présentateur montre la diapositive actuelle, la suivante, vos notes et le temps écoulé. Avec un second écran, le public ne voit que la diapositive." }
+      ]
+    }
+  },
+  "sections": [
+    {
+      "title": "Ce qui vous est familier",
+      "text": [
+        "Les outils se trouvent en haut, dans des onglets. Enregistrer, annuler et rechercher sont dans la barre de titre.",
+        "Les documents sont en bleu, les feuilles de calcul en vert et les présentations en orange. Vous voyez tout de suite où vous êtes.",
+        "Les fichiers .docx, .xlsx et .pptx s’ouvrent directement.",
+        "L’IA reste invisible tant que vous n’avez pas configuré vous-même un service dans les options.",
+        "Marmota Office est développé en pensant à l’enseignement, mais il convient tout aussi bien ailleurs."
+      ]
+    },
+    {
+      "title": "Sur quoi il repose",
+      "text": [
+        "L’essentiel du travail a été fait dans <a href=\"https://github.com/leag1234/elixiroffice\">ElixirOffice</a>. Marmota Office en est un petit fork et ne change que peu de choses. Pour savoir tout ce que la suite sait faire, le mieux est de lire sa page. Merci !",
+        "ElixirOffice vient d’<a href=\"https://github.com/Euro-Office\">Euro-Office</a>, et Euro-Office d’<a href=\"https://www.onlyoffice.com/\">ONLYOFFICE</a>, de la société Ascensio System SIA.",
+        "Les icônes des barres d’outils s’appellent Colibre. Andreas Kainz et Rizal Muttaqin les ont dessinées pour <a href=\"https://www.libreoffice.org/\">LibreOffice</a> (CC0). Certaines icônes que nous avons ajoutées suivent les <a href=\"https://github.com/microsoft/fluentui-system-icons\">Fluent UI System Icons</a> (MIT).",
+        "Marmota Office est sous licence <a href=\"https://github.com/wi-wissen/marmota-office/blob/main/LICENSE\">AGPL-3.0</a>. Le <a href=\"https://github.com/wi-wissen/marmota-office\">code source</a> est sur GitHub.",
+        "Marmota est le nom latin des marmottes."
+      ]
+    }
+  ],
+  "legal": "Marmota Office n’est ni lié à ElixirOffice, Euro-Office, Ascensio System SIA, The Document Foundation ou Microsoft, ni soutenu par eux. Police de cette page : Figtree (<a href=\"/assets/fonts/OFL.txt\">SIL OFL 1.1</a>).",
+  "notFound": "Cette page n’existe pas."
+}

@@ -1,0 +1,64 @@
+{
+  "path": "/",
+  "locale": "en_GB",
+  "name": "English",
+  "title": "Marmota Office, a free office suite that feels familiar",
+  "lead": "A free office suite that feels familiar: documents, spreadsheets and presentations.",
+  "description": "A free office suite that feels familiar: documents, spreadsheets and presentations. Open source, for Linux and Windows 11, in development.",
+  "ogAlt": "The marmot of Marmota Office next to a window with a document about marmots",
+  "languages": "Language",
+  "pending": {
+    "button": "Downloads on GitHub",
+    "note": "There is no release yet. The first version is in preparation: <br>for Linux as a Flatpak from <a href=\"https://flatpark.org\">Flatpark</a>, for Windows 11 as an installer."
+  },
+  "released": {
+    "button": "Download version {release}",
+    "note": "For Linux as a Flatpak from <a href=\"https://flatpark.org\">Flatpark</a> (<span class=\"nb\">io.github.wi_wissen.MarmotaOffice</span>), for Windows 11 as an installer."
+  },
+  "choose": "Choose a program",
+  "enlarge": "Open full size",
+  "apps": {
+    "documents": {
+      "name": "Documents",
+      "text": "Write letters, worksheets and essays.",
+      "shots": [{ "image": "documents", "alt": "A worksheet about marmots in Marmota Office. Above the page are tabs and tools for font, paragraph and styles." }]
+    },
+    "spreadsheets": {
+      "name": "Spreadsheets",
+      "text": "Keep lists, calculate and draw charts.",
+      "shots": [{ "image": "spreadsheets", "alt": "A table with the weights of seven marmots in October and April, and a bar chart next to it." }]
+    },
+    "presentations": {
+      "name": "Presentations",
+      "text": "Design slides and present them.",
+      "shots": [
+        { "image": "presentations", "alt": "A presentation about marmots. The slides are on the left, the selected slide shows the four seasons." },
+        { "image": "presenter", "alt": "Presenter View with the current slide, the next slide, notes, a timer and tools.", "caption": "Presenter View shows the current slide, the next one, your notes and the time. With a second display, the audience sees only the slide." }
+      ]
+    }
+  },
+  "sections": [
+    {
+      "title": "What feels familiar",
+      "text": [
+        "The tools are in tabs along the top, with save, undo and search in the title bar.",
+        "Documents are blue, spreadsheets green and presentations orange, so you can see at once where you are.",
+        "Files in .docx, .xlsx and .pptx format open directly.",
+        "AI stays out of sight until you set up a service of your own in the options.",
+        "Marmota Office is developed with teaching in mind, but it is just as useful elsewhere."
+      ]
+    },
+    {
+      "title": "What it builds on",
+      "text": [
+        "Most of the work was done in <a href=\"https://github.com/leag1234/elixiroffice\">ElixirOffice</a>. Marmota Office is a small fork of it and changes only a few things. Have a look there to see everything the suite can do. Thank you!",
+        "ElixirOffice comes from <a href=\"https://github.com/Euro-Office\">Euro-Office</a>, and Euro-Office from <a href=\"https://www.onlyoffice.com/\">ONLYOFFICE</a> by Ascensio System SIA.",
+        "The toolbar icons are called Colibre. Andreas Kainz and Rizal Muttaqin made them for <a href=\"https://www.libreoffice.org/\">LibreOffice</a> (CC0). Some of the icons we added follow the <a href=\"https://github.com/microsoft/fluentui-system-icons\">Fluent UI System Icons</a> (MIT).",
+        "Marmota Office is licensed under <a href=\"https://github.com/wi-wissen/marmota-office/blob/main/LICENSE\">AGPL-3.0</a>. The <a href=\"https://github.com/wi-wissen/marmota-office\">source code</a> is on GitHub.",
+        "Marmota is the Latin name for marmots."
+      ]
+    }
+  ],
+  "legal": "Marmota Office is not affiliated with or endorsed by ElixirOffice, Euro-Office, Ascensio System SIA, The Document Foundation or Microsoft. Font on this page: Figtree (<a href=\"/assets/fonts/OFL.txt\">SIL OFL 1.1</a>).",
+  "notFound": "This page does not exist."
+}
