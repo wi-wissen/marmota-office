@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:58:50 +0000
+Subject: [PATCH] feat(presenter): previews show their pictures
+
+---
+ .../main/app/presenter-view.js                | 21 +++++++++++++++----
+ 1 file changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+index 473f3c66..125b45e7 100644
+--- a/apps/presentationeditor/main/app/presenter-view.js
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -84,9 +84,9 @@
+         '.pv-menu{position:fixed;z-index:60;background:#2b2b2b;border:1px solid #4a4a4a;border-radius:8px;padding:6px;box-shadow:0 8px 28px #000a;display:flex;flex-direction:column;min-width:200px}' +
+         '#pv .pv-menu button{padding:8px 12px;text-align:left}.pv-colors{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #4a4a4a;margin-top:4px}' +
+         '#pv .pv-colors button{width:24px;height:24px;border-radius:50%;padding:0;border:2px solid #2b2b2b;box-shadow:0 0 0 1px #777}#pv .pv-colors button[aria-pressed=true]{box-shadow:0 0 0 2px #fff}' +
+-        '.pv-grid{position:fixed;inset:0;z-index:50;background:#1f1f1f;overflow:auto;padding:72px 32px 32px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:22px;align-content:start;scrollbar-width:thin;scrollbar-color:#6a6a6a transparent}' +
++        '.pv-grid{position:fixed;inset:0;z-index:50;background:#1f1f1f;overflow:auto;padding:0 32px 32px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:22px;align-content:start;scrollbar-width:thin;scrollbar-color:#6a6a6a transparent}' +
+         '#pv .pv-grid>button{flex-direction:column;align-items:stretch;gap:6px;padding:4px}.pv-grid img{width:100%;display:block;background:#fff;border-radius:3px;aspect-ratio:var(--pv-ratio)}' +
+-        '#pv .pv-grid>button[aria-current=true]{outline:3px solid #e8572e}.pv-grid .pv-hidden img{opacity:.4}#pv .pv-grid .pv-close{position:fixed;top:14px;left:24px;flex-direction:row;padding:8px 12px}' +
++        '#pv .pv-grid>button[aria-current=true]{outline:3px solid #e8572e}.pv-grid .pv-hidden img{opacity:.4}#pv .pv-grid .pv-close{position:sticky;top:0;z-index:1;grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;margin:0 -32px;padding:14px 32px;border-radius:0;background:#1f1f1f}' +
+         '.pv-cover{position:absolute;z-index:40;cursor:grab}.pv-cover[hidden]{display:none}.pv-cover.pv-blank{cursor:default}' +
+         '@media(max-width:900px){.pv-top button span{display:none}#pv{padding:0 14px}.pv-time,.pv-label{font-size:17px}}';
+ 
+@@ -162,6 +162,18 @@
+         var key = index + '/' + width;
+         return images[key] || (images[key] = api.asc_getSlideImage(index, width));
+     };
++    // pictures arrive after the document: draw the previews again once more of them are there
++    var picturesReady = 0;
++    var checkPictures = function () {
++        var map = (api.ImageLoader && api.ImageLoader.map_image_index) || {}, ready = 0;
++        for (var id in map) if (map[id] && map[id].Image && map[id].Image.complete) ready++;
++        if (ready === picturesReady) return;
++        picturesReady = ready;
++        images = {};
++        showNext();
++        if (ui.grid) { toggleGrid(); toggleGrid(); }
++    };
++    var showNext = function () { if (ui.next.dataset.slide) ui.next.src = slideImage(parseInt(ui.next.dataset.slide, 10), 960); };
+     var isShown = function (index) { return control.DemonstrationManager.IsVisibleSlide(index); };
+     var notesOf = function (index) {
+         try {
+@@ -178,7 +190,8 @@
+         while (next < count && !isShown(next)) next++;
+         ui.next.hidden = finished || next >= count;
+         ui.end.hidden = !ui.next.hidden;
+-        if (!ui.next.hidden) ui.next.src = slideImage(next, 960);
++        ui.next.dataset.slide = ui.next.hidden ? '' : next;
++        showNext();
+         var notes = finished ? '' : notesOf(current);
+         ui.notes.textContent = notes || text.noNotes;
+         ui.notes.classList.toggle('pv-empty', !notes);
+@@ -411,7 +424,7 @@
+         window.addEventListener('beforeunload', function () { if (blank) setBlank(blank); if (zoomed) setZoom(null); });
+         update(Math.max(0, control.DemonstrationManager.SlideNum || 0));
+         tick();
+-        setInterval(tick, 250);
++        setInterval(function () { tick(); checkPictures(); }, 250);
+     };
+     var wait = setInterval(function () {
+         api = window.editor;

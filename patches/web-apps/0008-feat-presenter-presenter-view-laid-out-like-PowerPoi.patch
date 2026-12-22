@@ -1,0 +1,543 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:53:13 +0000
+Subject: [PATCH] feat(presenter): presenter view laid out like PowerPoint
+
+Large current slide with timer, clock and tools, next slide and notes beside it, notes size, slide grid,
+zoom, black and white screen. The engine still draws the slide and the ink.
+---
+ .../main/app/presenter-view.js                | 421 ++++++++++++++++++
+ .../main/index.reporter.html                  |  26 +-
+ .../main/index.reporter.html.deploy           |  26 +-
+ 3 files changed, 427 insertions(+), 46 deletions(-)
+ create mode 100644 apps/presentationeditor/main/app/presenter-view.js
+
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+new file mode 100644
+index 00000000..51c614d8
+--- /dev/null
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -0,0 +1,421 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Marmota Office contributors
++ * SPDX-License-Identifier: AGPL-3.0-only
++ *
++ * Presenter View laid out like PowerPoint's: the current slide large on the left with timer and clock above and the
++ * tools below, the next slide and the notes on the right. Loaded by index.reporter.html.
++ *
++ * The slide itself, the ink tools and the laser pointer stay those of the engine: #editor_sdk is reduced to the slide,
++ * and the engine's own (hidden) buttons do the work. The audience sees the editor window that opened this one.
++ */
++(function () {
++    'use strict';
++
++    var TEXTS = {
++        en: { next: 'Next slide', end: 'End of slide show', noNotes: 'No notes', fullscreen: 'Full screen', display: 'Display settings',
++            swap: 'Swap Presenter View and slide show', endShow: 'End slide show', all: 'See all slides', zoom: 'Zoom into the slide',
++            black: 'Black screen', white: 'White screen', more: 'More options', smaller: 'Smaller notes', larger: 'Larger notes',
++            pen: 'Pen and laser pointer', laser: 'Laser pointer', highlighter: 'Highlighter', eraser: 'Eraser', eraseAll: 'Erase all ink on slide',
++            pause: 'Pause timer', resume: 'Resume timer', restart: 'Restart timer', prev: 'Previous', forward: 'Next', slide: 'Slide {0} of {1}',
++            first: 'First slide', last: 'Last slide', back: 'Back' },
++        de: { next: 'Nächste Folie', end: 'Ende der Bildschirmpräsentation', noNotes: 'Keine Notizen', fullscreen: 'Vollbild', display: 'Anzeigeeinstellungen',
++            swap: 'Referentenansicht und Bildschirmpräsentation tauschen', endShow: 'Bildschirmpräsentation beenden', all: 'Alle Folien anzeigen', zoom: 'In die Folie zoomen',
++            black: 'Schwarzer Bildschirm', white: 'Weißer Bildschirm', more: 'Weitere Optionen', smaller: 'Notizen kleiner', larger: 'Notizen größer',
++            pen: 'Stift und Laserpointer', laser: 'Laserpointer', highlighter: 'Textmarker', eraser: 'Radierer', eraseAll: 'Alle Freihandeingaben auf der Folie löschen',
++            pause: 'Zeitmessung anhalten', resume: 'Zeitmessung fortsetzen', restart: 'Zeitmessung neu starten', prev: 'Zurück', forward: 'Weiter', slide: 'Folie {0} von {1}',
++            first: 'Erste Folie', last: 'Letzte Folie', back: 'Zurück' },
++        fr: { next: 'Diapositive suivante', end: 'Fin du diaporama', noNotes: 'Aucune note', fullscreen: 'Plein écran', display: 'Paramètres d’affichage',
++            swap: 'Permuter le mode Présentateur et le diaporama', endShow: 'Arrêter le diaporama', all: 'Afficher toutes les diapositives', zoom: 'Zoomer dans la diapositive',
++            black: 'Écran noir', white: 'Écran blanc', more: 'Autres options', smaller: 'Réduire les commentaires', larger: 'Agrandir les commentaires',
++            pen: 'Stylet et pointeur laser', laser: 'Pointeur laser', highlighter: 'Surligneur', eraser: 'Gomme', eraseAll: 'Effacer les entrées manuscrites',
++            pause: 'Suspendre le minuteur', resume: 'Reprendre le minuteur', restart: 'Redémarrer le minuteur', prev: 'Précédent', forward: 'Suivant', slide: 'Diapositive {0} sur {1}',
++            first: 'Première diapositive', last: 'Dernière diapositive', back: 'Retour' },
++        es: { next: 'Diapositiva siguiente', end: 'Fin de la presentación', noNotes: 'Sin notas', fullscreen: 'Pantalla completa', display: 'Configuración de pantalla',
++            swap: 'Intercambiar vista del moderador y presentación', endShow: 'Finalizar presentación', all: 'Ver todas las diapositivas', zoom: 'Acercar la diapositiva',
++            black: 'Pantalla en negro', white: 'Pantalla en blanco', more: 'Más opciones', smaller: 'Notas más pequeñas', larger: 'Notas más grandes',
++            pen: 'Lápiz y puntero láser', laser: 'Puntero láser', highlighter: 'Marcador de resaltado', eraser: 'Borrador', eraseAll: 'Borrar todas las entradas de lápiz',
++            pause: 'Pausar temporizador', resume: 'Reanudar temporizador', restart: 'Reiniciar temporizador', prev: 'Anterior', forward: 'Siguiente', slide: 'Diapositiva {0} de {1}',
++            first: 'Primera diapositiva', last: 'Última diapositiva', back: 'Atrás' }
++    };
++    var language = ((/[?&]lang=([a-z]+)/i.exec(location.search) || [])[1] || 'en').toLowerCase();
++    var text = TEXTS[language] || TEXTS.en;
++
++    // Outline icons, 24 x 24, drawn in the current text colour
++    var ICONS = {
++        fullscreen: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
++        display: 'M3 4h18v12H3zM12 16v4M8 20h8',
++        endShow: 'M4 4h16v11H4zM12 15v5M8 20h8M9.5 7l5 5M14.5 7l-5 5',
++        pause: 'M8 5v14M16 5v14', resume: 'M7 4.5v15l12-7.5z', restart: 'M19 12a7 7 0 1 1-2.2-5.1M17.5 3v4.500H13',
++        pen: 'M4 20l1.2-4.800L16.5 3.900a1.7 1.7 0 0 1 2.4 0l1.2 1.200a1.7 1.7 0 0 1 0 2.400L8.8 18.800zM14.5 6l3.5 3.5',
++        all: 'M3 4h7v6H3zM14 4h7v6h-7zM3 14h7v6H3zM14 14h7v6h-7z',
++        zoom: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.3 15.300L21 21M10.5 7.500v6M7.5 10.500h6',
++        black: 'M3 4h18v12H3zM12 16v4M8 20h8M3 16L21 4', more: 'M6 12h.01M12 12h.01M18 12h.01',
++        prev: 'M15 4l-8 8 8 8', forward: 'M9 4l8 8-8 8', smaller: 'M4 19L9 6l5 13M5.7 15h6.600M17 9h5', larger: 'M4 19L9 6l5 13M5.7 15h6.600M17 9h5M19.5 6.500v5',
++        back: 'M20 12H5M11 5l-7 7 7 7'
++    };
++    var icon = function (name) {
++        return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="' + (name === 'more' ? 3 : 1.6) +
++            '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>';
++    };
++
++    var css = '' +
++        'body.pv{background:#1f1f1f;color:#e3e3e3;font:15px var(--pv-font);--pv-font:"Inter","Segoe UI",system-ui,Cantarell,sans-serif;overflow:hidden}' +
++        '.pv #editor_sdk{position:absolute!important;background:#000}' +
++        '.pv #id_reporter_dem_controller{left:-9999px!important;visibility:hidden}.pv #dem_tooltip{display:none!important}' +
++        '.pv #id_main_parent{border:0!important}' +
++        '#pv,#pv *{box-sizing:border-box;user-select:none}#pv{position:absolute;inset:0;display:grid;padding:0 24px;gap:0 20px;' +
++        'grid-template:56px 48px minmax(0,1fr) 76px / minmax(0,var(--pv-left,67fr)) 1px minmax(0,var(--pv-right,33fr))}' +
++        '#pv button{font:inherit;color:inherit;background:none;border:0;border-radius:6px;padding:6px;display:inline-flex;align-items:center;gap:10px;cursor:pointer}' +
++        '#pv button:hover{background:#383838;color:#fff}#pv button:focus-visible{outline:2px solid #fff;outline-offset:1px}' +
++        '#pv button[aria-pressed=true]{background:#c43e1c;color:#fff}#pv button:disabled{opacity:.35;pointer-events:none}' +
++        '.pv-top{grid-column:1/-1;display:flex;align-items:center;gap:20px;border-bottom:1px solid #4a4a4a}.pv-top button{padding:6px 10px!important}' +
++        '.pv-time{display:flex;align-items:center;gap:4px;font-size:21px;font-variant-numeric:tabular-nums}.pv-time .pv-timer{margin-right:10px}.pv-time .pv-clock{margin-left:auto}' +
++        '.pv-line{grid-column:2;grid-row:2/5;background:#4a4a4a;margin:12px 0;position:relative;cursor:col-resize}.pv-line:after{content:"";position:absolute;inset:0 -9px}' +
++        '.pv-label{grid-column:3;grid-row:2;display:flex;align-items:center;font-size:19px}' +
++        '.pv-slide{grid-column:1;grid-row:3;min-height:0}' +
++        '.pv-side{grid-column:3;grid-row:3/5;min-height:0;display:flex;flex-direction:column}' +
++        '.pv-next{width:100%;max-height:45vh;object-fit:contain;object-position:left top;display:block;border-radius:4px}.pv-next[hidden]{display:none}' +
++        '.pv-end{background:#000;border-radius:4px;aspect-ratio:16/9;max-height:45vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#b5b5b5}.pv-end[hidden]{display:none}' +
++        '.pv-notes{flex:1;min-height:0;overflow:auto;margin-top:18px;padding:16px 4px 12px 0;border-top:1px solid #4a4a4a;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.4;scrollbar-width:thin;scrollbar-color:#6a6a6a transparent}' +
++        '#pv .pv-notes{user-select:text}.pv-notes.pv-empty{color:#9a9a9a}' +
++        '.pv-size{display:flex;gap:4px;padding:6px 0 14px}' +
++        '.pv-tools{grid-column:1;grid-row:4;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}.pv-tools>div{display:flex;gap:6px;align-items:center}' +
++        '.pv-tools svg{width:28px;height:28px}#pv .pv-tools button{padding:8px}.pv-nav{font-size:17px;font-variant-numeric:tabular-nums}.pv-nav span{min-width:128px;text-align:center}' +
++        '.pv-menu{position:fixed;z-index:60;background:#2b2b2b;border:1px solid #4a4a4a;border-radius:8px;padding:6px;box-shadow:0 8px 28px #000a;display:flex;flex-direction:column;min-width:200px}' +
++        '#pv .pv-menu button{padding:8px 12px;text-align:left}.pv-colors{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #4a4a4a;margin-top:4px}' +
++        '#pv .pv-colors button{width:24px;height:24px;border-radius:50%;padding:0;border:2px solid #2b2b2b;box-shadow:0 0 0 1px #777}#pv .pv-colors button[aria-pressed=true]{box-shadow:0 0 0 2px #fff}' +
++        '.pv-grid{position:fixed;inset:0;z-index:50;background:#1f1f1f;overflow:auto;padding:72px 32px 32px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:22px;align-content:start;scrollbar-width:thin;scrollbar-color:#6a6a6a transparent}' +
++        '#pv .pv-grid>button{flex-direction:column;align-items:stretch;gap:6px;padding:4px}.pv-grid img{width:100%;display:block;background:#fff;border-radius:3px;aspect-ratio:var(--pv-ratio)}' +
++        '#pv .pv-grid>button[aria-current=true]{outline:3px solid #e8572e}.pv-grid .pv-hidden img{opacity:.4}#pv .pv-grid .pv-close{position:fixed;top:14px;left:24px;flex-direction:row;padding:8px 12px}' +
++        '.pv-cover{position:absolute;z-index:40;cursor:grab}.pv-cover[hidden]{display:none}.pv-cover.pv-blank{cursor:default}' +
++        '@media(max-width:900px){.pv-top button span{display:none}#pv{padding:0 14px}.pv-time,.pv-label{font-size:17px}}';
++
++    var element = function (tag, className, parent) {
++        var el = document.createElement(tag);
++        if (className) el.className = className;
++        if (parent) parent.appendChild(el);
++        return el;
++    };
++    var button = function (name, parent, run, label) {
++        var el = element('button', '', parent);
++        el.type = 'button';
++        el.innerHTML = icon(name) + (label ? '<span></span>' : '');
++        if (label) el.lastChild.textContent = text[name]; else { el.title = text[name]; el.setAttribute('aria-label', text[name]); }
++        // the keyboard keeps driving the slides
++        el.addEventListener('click', function (e) { e.stopPropagation(); run(el); if (e.detail) el.blur(); });
++        return el;
++    };
++    var store = {
++        get: function (key, fallback) { try { return parseFloat(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; } },
++        set: function (key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
++    };
++
++    var api, control, root, ui = {}, current = 0, count = 0, images = {}, menu = null, zoomed = null, blank = null;
++
++    // ---- the audience's window ------------------------------------------------------------------------
++    var audience = function () {
++        try { return window.opener.document.getElementById('pe-preview'); } catch (e) { return null; }
++    };
++    var shell = function (action) {
++        try {
++            var bridge = window.opener.parent.eoDesktop;
++            return bridge && bridge.slideShow ? bridge.slideShow(action) : Promise.resolve(null);
++        } catch (e) { return Promise.resolve(null); }
++    };
++    var setBlank = function (color) {
++        blank = blank === color ? null : color;
++        var host = audience();
++        if (host) {
++            var cover = host.querySelector('.pv-audience-blank');
++            if (!blank) cover && cover.remove();
++            else {
++                if (!cover) { cover = host.ownerDocument.createElement('div'); cover.className = 'pv-audience-blank'; host.appendChild(cover); }
++                cover.style.cssText = 'position:absolute;inset:0;z-index:1000;cursor:none;background:' + blank;
++            }
++        }
++        if (blank) setZoom(null);
++        ui.black.setAttribute('aria-pressed', !!blank);
++        updateCover();
++    };
++    // x and y: the point of the slide area that stays in place, 0 to 1
++    var setZoom = function (point) {
++        zoomed = point;
++        var transform = function (el) {
++            if (!el) return;
++            el.style.transformOrigin = point ? point.x * 100 + '% ' + point.y * 100 + '%' : '';
++            el.style.transform = point ? 'scale(2)' : '';
++        };
++        var host = audience();
++        if (host) { host.style.overflow = 'hidden'; transform(host.querySelector('#presentation-preview')); }
++        transform(document.getElementById('id_reporter_dem'));
++        ui.zoom.setAttribute('aria-pressed', !!point);
++        updateCover();
++    };
++    var updateCover = function () {
++        ui.cover.hidden = !zoomed && !blank;
++        ui.cover.classList.toggle('pv-blank', !!blank);
++        ui.cover.style.background = blank ? (blank === '#000' ? 'rgba(0,0,0,.65)' : 'rgba(255,255,255,.75)') : '';
++    };
++
++    // ---- slides ---------------------------------------------------------------------------------------
++    var slideImage = function (index, width) {
++        var key = index + '/' + width;
++        return images[key] || (images[key] = api.asc_getSlideImage(index, width));
++    };
++    var isShown = function (index) { return control.DemonstrationManager.IsVisibleSlide(index); };
++    var notesOf = function (index) {
++        try {
++            var body = control.m_oLogicDocument.Slides[index].notes.getBodyShape();
++            return body.getDocContent().GetText({ ParaSeparator: '\n', NewLineSeparator: '\n' }).replace(/\s+$/, '');
++        } catch (e) { return ''; }
++    };
++    var update = function (index) {
++        count = api.getCountPages();
++        var finished = index >= count;
++        current = Math.min(index, count - 1);
++        ui.position.textContent = text.slide.replace('{0}', current + 1).replace('{1}', count);
++        var next = current + 1;
++        while (next < count && !isShown(next)) next++;
++        ui.next.hidden = finished || next >= count;
++        ui.end.hidden = !ui.next.hidden;
++        if (!ui.next.hidden) ui.next.src = slideImage(next, 960);
++        var notes = finished ? '' : notesOf(current);
++        ui.notes.textContent = notes || text.noNotes;
++        ui.notes.classList.toggle('pv-empty', !notes);
++        ui.notes.scrollTop = 0;
++        ui.prev.disabled = current === 0 && !finished;
++        if (zoomed) setZoom(null);
++        if (blank) setBlank(blank);
++    };
++    var toggleGrid = function () {
++        if (ui.grid) { ui.grid.remove(); ui.grid = null; return; }
++        var grid = ui.grid = element('div', 'pv-grid', root), pending = [];
++        button('back', grid, toggleGrid, true).className = 'pv-close';
++        for (var i = 0; i < count; i++) (function (index) {
++            var item = element('button', isShown(index) ? '' : 'pv-hidden', grid), img = element('img', '', item), label = element('span', '', item);
++            item.type = 'button';
++            label.textContent = index + 1;
++            if (index === current) item.setAttribute('aria-current', 'true');
++            item.addEventListener('click', function () { toggleGrid(); api.DemonstrationGoToSlide(index); });
++            pending.push(function () { img.src = slideImage(index, 480); });
++        })(i);
++        var draw = function () { if (ui.grid === grid && pending.length) { pending.shift()(); setTimeout(draw, 0); } };
++        draw();
++        var active = grid.querySelector('[aria-current]');
++        active && (active.focus(), active.scrollIntoView({ block: 'center' }));
++    };
++
++    // ---- time -----------------------------------------------------------------------------------------
++    var running = function () { return control.reporterTimer !== -1; };
++    var two = function (n) { return (n < 10 ? '0' : '') + n; };
++    var tick = function () {
++        var seconds = Math.max(0, Math.floor((running() ? control.reporterTimerFunc(true) : control.reporterTimerAdd) / 1000));
++        ui.timer.textContent = Math.floor(seconds / 3600) + ':' + two(Math.floor(seconds / 60) % 60) + ':' + two(seconds % 60);
++        ui.clock.textContent = new Date().toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
++        var name = running() ? 'pause' : 'resume';
++        if (ui.pause.dataset.icon !== name) {
++            ui.pause.dataset.icon = name;
++            ui.pause.innerHTML = icon(name);
++            ui.pause.title = text[name];
++            ui.pause.setAttribute('aria-label', text[name]);
++        }
++    };
++
++    // ---- menus ----------------------------------------------------------------------------------------
++    var closeMenu = function () { if (menu) { menu.remove(); menu = null; } };
++    var openMenu = function (anchor, build) {
++        var again = menu && menu.anchor === anchor;
++        closeMenu();
++        if (again) return;
++        menu = element('div', 'pv-menu', root);
++        menu.anchor = anchor;
++        build(function (label, run, pressed) {
++            var item = element('button', '', menu);
++            item.type = 'button';
++            item.textContent = label;
++            if (pressed !== undefined) item.setAttribute('aria-pressed', !!pressed);
++            item.addEventListener('click', function () { closeMenu(); run(); });
++        });
++        var box = anchor.getBoundingClientRect(), below = box.top < innerHeight / 2;
++        menu.style.left = Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8)) + 'px';
++        menu.style.top = (below ? box.bottom + 6 : box.top - menu.offsetHeight - 6) + 'px';
++    };
++    var tool = function (name) { return document.querySelector('#dem_id_draw_menu a[data-tool="' + name + '"]'); };
++    var penMenu = function (anchor) {
++        openMenu(anchor, function (add) {
++            var click = function (el) { return function () { el && el.click(); setTimeout(updatePen, 0); }; };
++            add(text.laser, click(document.getElementById('dem_id_pointer')), control.reporterPointer);
++            ['pen', 'highlighter', 'eraser'].forEach(function (name) {
++                add(name === 'pen' ? text.pen.split(/ (?:and|und|et|y) /)[0] : text[name], click(tool(name)), tool(name) && tool(name).dataset.checked);
++            });
++            add(text.eraseAll, click(tool('erase-all')));
++            var colors = element('div', 'pv-colors', menu);
++            document.querySelectorAll('.menu-color-cell').forEach(function (cell) {
++                var swatch = element('button', '', colors);
++                swatch.type = 'button';
++                swatch.style.background = '#' + cell.dataset.value;
++                swatch.setAttribute('aria-label', '#' + cell.dataset.value);
++                swatch.setAttribute('aria-pressed', control.currentDrawColor === cell.dataset.value);
++                swatch.addEventListener('click', function () { closeMenu(); cell.click(); setTimeout(updatePen, 0); });
++            });
++        });
++    };
++    var updatePen = function () {
++        ui.pen.setAttribute('aria-pressed', !!(control.reporterPointer || document.querySelector('#dem_id_draw_menu a[data-checked]')));
++    };
++    var toggleFullscreen = function () {
++        if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(function () {});
++    };
++
++    // ---- page -----------------------------------------------------------------------------------------
++    var layout = function () {
++        var sdk = document.getElementById('editor_sdk'), slot = ui.slide.getBoundingClientRect();
++        var logic = control.m_oLogicDocument, ratio = logic ? logic.GetWidthMM() / logic.GetHeightMM() : 16 / 9;
++        root.style.setProperty('--pv-ratio', ratio);
++        var width = Math.floor(Math.min(slot.width, slot.height * ratio)), height = Math.floor(width / ratio);
++        [sdk, ui.cover].forEach(function (el) {
++            el.style.left = Math.round(slot.left + (slot.width - width) / 2) + 'px';
++            el.style.top = Math.round(slot.top) + 'px';
++            el.style.width = width + 'px';
++            el.style.height = height + 'px';
++        });
++        control.OnResize();
++    };
++    var setNotesSize = function (size) {
++        size = Math.max(12, Math.min(60, size));
++        ui.notes.style.fontSize = size + 'px';
++        store.set('pe-presenter-notes-size', size);
++    };
++    var setSplit = function (left) {
++        left = Math.max(35, Math.min(85, left));
++        root.style.setProperty('--pv-left', left + 'fr');
++        root.style.setProperty('--pv-right', 100 - left + 'fr');
++        return left;
++    };
++    var build = function () {
++        element('style', '', document.head).textContent = css;
++        document.body.classList.add('pv');
++        root = element('div', '');
++        root.id = 'pv';
++        document.body.insertBefore(root, document.getElementById('editor_sdk'));
++
++        var top = element('div', 'pv-top', root);
++        button('fullscreen', top, toggleFullscreen, true);
++        ui.display = button('display', top, function () { shell('swap').then(function () { setTimeout(layout, 300); }); }, true);
++        ui.display.hidden = true;
++        ui.display.style.display = 'none';
++        ui.display.lastChild.textContent = text.swap;
++        shell('state').then(function (state) { if (state && state.canSwap) { ui.display.hidden = false; ui.display.style.display = ''; } }, function () {});
++        button('endShow', top, function () { api.EndDemonstration(); }, true);
++
++        var time = element('div', 'pv-time', root);
++        ui.timer = element('span', 'pv-timer', time);
++        ui.pause = button('pause', time, function () {
++            // only the clock stops, the slides keep working (the engine's own button would also pause the show)
++            if (running()) {
++                control.reporterTimerAdd = control.reporterTimerFunc(true);
++                clearInterval(control.reporterTimer);
++                control.reporterTimer = -1;
++            } else {
++                control.reporterTimerLastStart = Date.now();
++                control.reporterTimer = setInterval(control.reporterTimerFunc, 1000);
++            }
++            tick();
++        });
++        button('restart', time, function () { control.reporterTimerAdd = 0; control.reporterTimerLastStart = Date.now(); tick(); });
++        ui.clock = element('span', 'pv-clock', time);
++
++        var line = element('div', 'pv-line', root);
++        element('div', 'pv-label', root).textContent = text.next;
++        ui.slide = element('div', 'pv-slide', root);
++        ui.cover = element('div', 'pv-cover', root);
++        ui.cover.hidden = true;
++
++        var tools = element('div', 'pv-tools', root), left = element('div', '', tools);
++        ui.pen = button('pen', left, penMenu);
++        button('all', left, toggleGrid);
++        ui.zoom = button('zoom', left, function () { setZoom(zoomed ? null : { x: .5, y: .5 }); });
++        ui.black = button('black', left, function () { setBlank(blank || '#000'); });
++        button('more', left, function (anchor) {
++            openMenu(anchor, function (add) {
++                add(text.black, function () { setBlank('#000'); }, blank === '#000');
++                add(text.white, function () { setBlank('#fff'); }, blank === '#fff');
++                add(text.first, function () { api.DemonstrationGoToSlide(control.DemonstrationManager.GetFirstVisibleSlide()); });
++                add(text.last, function () { api.DemonstrationGoToSlide(control.DemonstrationManager.GetLastVisibleSlide()); });
++                add(text.endShow, function () { api.EndDemonstration(); });
++            });
++        });
++        var nav = element('div', 'pv-nav', tools);
++        ui.prev = button('prev', nav, function () { api.DemonstrationPrevSlide(); });
++        ui.position = element('span', '', nav);
++        button('forward', nav, function () { api.DemonstrationNextSlide(); });
++        element('div', '', tools);
++
++        var side = element('div', 'pv-side', root);
++        ui.next = element('img', 'pv-next', side);
++        ui.next.alt = text.next;
++        ui.end = element('div', 'pv-end', side);
++        ui.end.textContent = text.end;
++        ui.notes = element('div', 'pv-notes', side);
++        var size = element('div', 'pv-size', side);
++        button('larger', size, function () { setNotesSize(parseFloat(ui.notes.style.fontSize) + 2); });
++        button('smaller', size, function () { setNotesSize(parseFloat(ui.notes.style.fontSize) - 2); });
++        setNotesSize(store.get('pe-presenter-notes-size', 22));
++        setSplit(store.get('pe-presenter-split', 67));
++
++        line.addEventListener('pointerdown', function (e) {
++            line.setPointerCapture(e.pointerId);
++            var split, move = function (event) { split = setSplit((event.clientX - 24) / (innerWidth - 48) * 100); layout(); };
++            line.addEventListener('pointermove', move);
++            line.addEventListener('pointerup', function () { line.removeEventListener('pointermove', move); split && store.set('pe-presenter-split', split); }, { once: true });
++        });
++        ui.cover.addEventListener('pointerdown', function (e) {
++            if (!zoomed) return;
++            ui.cover.setPointerCapture(e.pointerId);
++            var start = { x: e.clientX, y: e.clientY, from: zoomed };
++            var move = function (event) {
++                var clamp = function (value) { return Math.max(0, Math.min(1, value)); };
++                setZoom({ x: clamp(start.from.x - (event.clientX - start.x) / ui.cover.offsetWidth), y: clamp(start.from.y - (event.clientY - start.y) / ui.cover.offsetHeight) });
++            };
++            ui.cover.addEventListener('pointermove', move);
++            ui.cover.addEventListener('pointerup', function () { ui.cover.removeEventListener('pointermove', move); }, { once: true });
++        });
++        window.addEventListener('pointerdown', function (e) { if (menu && !menu.contains(e.target) && !menu.anchor.contains(e.target)) closeMenu(); }, true);
++        window.addEventListener('keydown', function (e) {
++            var used = true, key = e.key.toLowerCase(), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
++            if (e.key === 'Escape' && (menu || ui.grid || zoomed || blank)) {
++                if (menu) closeMenu(); else if (ui.grid) toggleGrid(); else if (zoomed) setZoom(null); else setBlank(blank);
++            } else if (ui.grid || menu) {
++                // arrows, Enter and Space belong to the focused button; the slides stay where they are
++                e.stopImmediatePropagation();
++                return;
++            } else if (plain && (key === 'b' || key === '.')) setBlank('#000');
++            else if (plain && (key === 'w' || key === ',')) setBlank('#fff');
++            else if (plain && key === 'g') toggleGrid();
++            else if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#pv button')) { e.stopImmediatePropagation(); return; }
++            else used = false;
++            if (used) { e.preventDefault(); e.stopImmediatePropagation(); }
++        }, true);
++    };
++    var start = function () {
++        build();
++        // the engine shows the slide only: its thumbnails, notes and button row are replaced
++        control.setNotesEnable(false);
++        api.ShowThumbnails(false);
++        control.m_oDemonstrationDivId.Bounds.SetParams(0, 0, 1000, 1000, false, false, false, false, -1, -1);
++        layout();
++        api.asc_registerCallback('asc_onDemonstrationSlideChanged', function (index) { update(index); });
++        window.addEventListener('resize', layout);
++        window.addEventListener('beforeunload', function () { if (blank) setBlank(blank); if (zoomed) setZoom(null); });
++        update(Math.max(0, control.DemonstrationManager.SlideNum || 0));
++        tick();
++        setInterval(tick, 250);
++    };
++    var wait = setInterval(function () {
++        api = window.editor;
++        control = api && api.WordControl;
++        if (!control || !control.m_oDemonstrationDivId || !control.m_oLogicDocument || document.getElementById('loading-mask')) return;
++        clearInterval(wait);
++        start();
++    }, 50);
++})();
+diff --git a/apps/presentationeditor/main/index.reporter.html b/apps/presentationeditor/main/index.reporter.html
+index a16c1720..58042557 100644
+--- a/apps/presentationeditor/main/index.reporter.html
++++ b/apps/presentationeditor/main/index.reporter.html
+@@ -26,8 +26,8 @@
+             width: 100%;
+             overflow: hidden;
+             border: none;
+-            background: #f0f0f0;
+-            background: var(--canvas-background, #f0f0f0);
++            background: #1f1f1f;
++            background: #1f1f1f;
+             z-index: 10000;
+         }
+ 
+@@ -214,13 +214,6 @@
+             margin: 0;
+         }
+     </style>
+-    <style id="elixir-presenter">
+-        /* ElixirOffice: PowerPoint-like Presenter View (large timer, wall clock, accent End button) */
+-        #dem_id_time { font-size: 18px !important; font-weight: 600; letter-spacing: .02em; bottom: 3px !important; }
+-        #dem_id_slides { font-size: 13px !important; }
+-        #elx-presenter-clock { position: absolute; right: 150px; bottom: 6px; font: 13px "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: inherit; opacity: .8; white-space: nowrap; }
+-        #dem_id_end { background: var(--elixir-accent, #0082c9) !important; border-color: transparent !important; color: #fff !important; border-radius: 4px; }
+-    </style>
+ </head>
+ <body>
+     <div id="loading-mask" class="loadmask"><div class="placeholder"><div class="slide-h"><div class="slide-v"><div class="slide-container"><div class="line"></div><div class="line empty"></div><div class="line"></div></div></div></div></div></div>
+@@ -258,19 +251,6 @@
+ 
+     <script data-main="app_dev.reporter" src="../../../vendor/requirejs/require.js"></script>
+ 
+-    <script id="elixir-presenter-clock">
+-        // ElixirOffice: wall clock next to the timer, like PowerPoint's Presenter View
+-        (function () {
+-            var tick = function () {
+-                var bar = document.getElementById('id_reporter_dem_controller');
+-                if (!bar) return;
+-                var el = document.getElementById('elx-presenter-clock');
+-                if (!el) { el = document.createElement('label'); el.id = 'elx-presenter-clock'; el.className = 'block_elem_no_select dem-text-color'; bar.appendChild(el); }
+-                var d = new Date();
+-                try { el.textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch (e) { el.textContent = d.toTimeString().slice(0, 5); }
+-            };
+-            setInterval(tick, 1000);
+-        })();
+-    </script>
++    <script src="app/presenter-view.js?__inline=true"></script>
+ </body>
+ </html>
+\ No newline at end of file
+diff --git a/apps/presentationeditor/main/index.reporter.html.deploy b/apps/presentationeditor/main/index.reporter.html.deploy
+index 7e043016..717d6d3e 100644
+--- a/apps/presentationeditor/main/index.reporter.html.deploy
++++ b/apps/presentationeditor/main/index.reporter.html.deploy
+@@ -24,8 +24,8 @@
+             width: 100%;
+             overflow: hidden;
+             border: none;
+-            background: #f0f0f0;
+-            background: var(--canvas-background, #f0f0f0);
++            background: #1f1f1f;
++            background: #1f1f1f;
+             z-index: 10000;
+         }
+ 
+@@ -206,13 +206,6 @@
+             margin: 0;
+         }
+     </style>
+-    <style id="elixir-presenter">
+-        /* ElixirOffice: PowerPoint-like Presenter View (large timer, wall clock, accent End button) */
+-        #dem_id_time { font-size: 18px !important; font-weight: 600; letter-spacing: .02em; bottom: 3px !important; }
+-        #dem_id_slides { font-size: 13px !important; }
+-        #elx-presenter-clock { position: absolute; right: 150px; bottom: 6px; font: 13px "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: inherit; opacity: .8; white-space: nowrap; }
+-        #dem_id_end { background: var(--elixir-accent, #0082c9) !important; border-color: transparent !important; color: #fff !important; border-radius: 4px; }
+-    </style>
+ </head>
+ <body>
+     <div id="loading-mask" class="loadmask"><div class="placeholder"><div class="slide-h"><div class="slide-v"><div class="slide-container"><div class="line"></div><div class="line empty"></div><div class="line"></div></div></div></div></div></div>
+@@ -256,19 +249,6 @@
+     <script src="../../../../sdkjs/common/device_scale.js?__inline=true"></script>
+     <script data-main="app.reporter" src="../../../vendor/requirejs/require.js"></script>
+ 
+-    <script id="elixir-presenter-clock">
+-        // ElixirOffice: wall clock next to the timer, like PowerPoint's Presenter View
+-        (function () {
+-            var tick = function () {
+-                var bar = document.getElementById('id_reporter_dem_controller');
+-                if (!bar) return;
+-                var el = document.getElementById('elx-presenter-clock');
+-                if (!el) { el = document.createElement('label'); el.id = 'elx-presenter-clock'; el.className = 'block_elem_no_select dem-text-color'; bar.appendChild(el); }
+-                var d = new Date();
+-                try { el.textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch (e) { el.textContent = d.toTimeString().slice(0, 5); }
+-            };
+-            setInterval(tick, 1000);
+-        })();
+-    </script>
++    <script src="app/presenter-view.js?__inline=true"></script>
+ </body>
+ </html>
+\ No newline at end of file

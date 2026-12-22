@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:03:19 +0000
+Subject: [PATCH] feat(slideshow): run on XWayland so the slide show can open
+ on the second display
+
+---
+ desktop/main.cjs | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index fa7def2..477bb85 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -19,6 +19,9 @@ if (process.env.EO_DESKTOP_PROFILE) app.setPath('userData',path.resolve(process.
+ // Hardware graphics acceleration can only change before the app is ready.
+ const graphicsState=require('./graphics.cjs').decide({argv:process.argv,env:process.env,userData:app.getPath('userData')});
+ if(graphicsState.disabled)app.disableHardwareAcceleration();
++// Wayland lets no program choose the display of its windows, but a slide show belongs on the second one: use XWayland
++// where it runs. --ozone-platform=wayland still wins.
++if(process.platform==='linux'&&process.env.DISPLAY&&!process.argv.some(arg=>/^--ozone-platform(-hint)?=/.test(arg)))app.commandLine.appendSwitch('ozone-platform','x11');
+ app.commandLine.appendSwitch('disable-background-networking');
+ app.commandLine.appendSwitch('disable-component-update');
+ // Linux Read Aloud: Chromium needs the switch and a running speech-dispatcher before its first voice request.

@@ -2,35 +2,36 @@
 
 # Marmota Office
 
-Ein freies Office für Linux, gemacht für Schule und Unterricht: Texte, Tabellen und Präsentationen.
+A free office suite that feels familiar: documents, spreadsheets and presentations. For Linux and Windows 11.
 
-Marmota Office ist ein schlanker Fork von [ElixirOffice](https://github.com/leag1234/elixiroffice). Was das Programm kann, welche Formate es liest und wie die Teile zusammenhängen, steht dort. Hier steht nur, was wir anders machen.
+Marmota Office is a small fork of [ElixirOffice](https://github.com/leag1234/elixiroffice). Read there what the suite can do, which formats it opens and how its parts fit together. This page only covers what we do differently.
 
-**Stand:** in Entwicklung. Es gibt noch keine fertige Ausgabe.
+**Status:** in development. There is no release yet.
 
-## Was bei uns anders ist
+## What is different here
 
-- Die Titelleiste ist Teil des Fensters, mit Speichern, Rückgängig und Suche, auch unter Wayland und Windows.
-- Texte sind blau, Tabellen grün, Präsentationen orange.
-- Die Symbole kommen aus LibreOffice (Colibre). Fett und Kursiv tragen auf Deutsch F und K.
-- KI ist unsichtbar, bis du in den Optionen selbst einen Dienst einträgst.
-- Schalter, die bei lokalen Dateien nichts bewirken, sind weg: AutoSpeichern und das Benutzerbild.
-- Marmota Office sucht nicht von sich aus nach Updates. Das übernimmt später Flatpak.
+- The title bar is part of the window on Linux and Windows, with save, undo and search in it.
+- Presenter View has the layout PowerPoint users know: current slide, next slide, notes, timer and tools. With a second display, the slides open there and your notes stay with you.
+- Documents are blue, spreadsheets green, presentations orange.
+- The toolbar icons come from LibreOffice (Colibre). In German, bold and italic carry F and K.
+- AI stays out of sight until you enter a service of your own in the options.
+- Switches that do nothing for local files are gone, such as AutoSave.
+- Marmota Office does not look for updates by itself. Flatpak will do that.
 
-## Woher es kommt
+## Where it comes from
 
 ONLYOFFICE (Ascensio System SIA) → [Euro-Office](https://github.com/Euro-Office) → [ElixirOffice](https://github.com/leag1234/elixiroffice) → Marmota Office
 
-- Symbole in der Oberfläche: Colibre von Andreas Kainz und Rizal Muttaqin für [LibreOffice](https://www.libreoffice.org/), CC0. Fehlende Symbole haben wir im selben Stil ergänzt (`icons/own`), oft nach Vorlagen von ElixirOffice und Microsofts Fluent UI System Icons (MIT).
-- Alles Weitere, auch Schriften und Wörterbücher: siehe [NOTICE](NOTICE) und die Hinweise bei ElixirOffice.
+- Toolbar icons: Colibre by Andreas Kainz and Rizal Muttaqin for [LibreOffice](https://www.libreoffice.org/), CC0. We drew the missing ones in the same style (`icons/own`), many of them after ElixirOffice and Microsoft's Fluent UI System Icons (MIT).
+- Everything else, including fonts and dictionaries: see [NOTICE](NOTICE) and the notices of ElixirOffice.
 
-Marmota Office gehört nicht zu ElixirOffice, Euro-Office, Ascensio System SIA, The Document Foundation oder Microsoft und wird von ihnen nicht unterstützt.
+Marmota Office is not affiliated with or endorsed by ElixirOffice, Euro-Office, Ascensio System SIA, The Document Foundation or Microsoft.
 
-## Selbst bauen
+## Build it
 
-Dieses Repository enthält nur unsere Änderungen. Das Skript holt die festgelegte Version von ElixirOffice (`upstream.json`), wendet die Patches an und baut die Oberfläche neu. Alles, was wir nicht ändern, kommt aus der offiziellen Ausgabe von ElixirOffice.
+This repository holds only our changes. The script fetches the pinned version of ElixirOffice (`upstream.json`), applies the patches and rebuilds the interface. Everything we do not change is taken from the official ElixirOffice release.
 
-Du brauchst Linux mit git, Node.js 22 und Python 3.
+You need Linux with git, Node.js 22 and Python 3.
 
 ```bash
 scripts/build.sh prepare
@@ -40,20 +41,17 @@ scripts/build.sh prepare
 scripts/build.sh package linux
 ```
 
-Das Ergebnis liegt in `work/app/dist`. Die Windows-Testversion baut GitHub (Reiter „Actions“).
+The result is in `work/app/dist`. GitHub builds Windows and Linux test versions (see the Actions tab).
 
-| Ordner | Inhalt |
+| Folder | Content |
 | --- | --- |
-| `patches/` | unsere Änderungen am Quelltext, ein Thema je Datei |
-| `icons/` | Symbole der Oberfläche und Programm-Icons |
-| `scripts/` | Bau, Name und Symbole |
+| `patches/` | our source changes, one topic per file |
+| `icons/` | toolbar and app icons |
+| `linux/` | start helper: full screen on a chosen display under Wayland |
+| `scripts/` | build, name and icons |
 
-Fehler, die auch ElixirOffice betreffen, sollen als Pull Request dorthin zurückgehen.
+Fixes that also concern ElixirOffice are meant to go back there as pull requests.
 
-## Lizenz
+## License
 
 [AGPL-3.0](LICENSE)
-
----
-
-**English:** Marmota Office is a small fork of [ElixirOffice](https://github.com/leag1234/elixiroffice), an office suite for Linux made for schools. This repository holds only our patches, icons and build scripts. It is in development and has no release yet. Licence: AGPL-3.0.

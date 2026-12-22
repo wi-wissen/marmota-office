@@ -88,7 +88,7 @@ def app(folder, built, repo):
     b = pkg['build']
     b.update(appId=APP_ID, productName=NAME, artifactName='Marmota-Office-${version}-${os}-${arch}.${ext}',
              buildNumber=str(version['build']), buildVersion='%s.%d' % (version['version'], version['build']))
-    b['linux'].update(executableName=SLUG, maintainer='Marmota Office contributors')
+    b['linux'].update(executableName=SLUG, maintainer='Marmota Office contributors', extraFiles=[{'from': 'linux-files', 'to': '.'}])
     b['mac'].update(bundleShortVersion=version['version'], bundleVersion=str(version['build']))
     b.pop('appImage', None)
     for a in b['fileAssociations']: a['name'] = a['name'].replace('ElixirOffice', NAME)

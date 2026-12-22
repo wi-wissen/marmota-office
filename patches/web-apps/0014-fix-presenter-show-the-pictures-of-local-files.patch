@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:03:19 +0000
+Subject: [PATCH] fix(presenter): show the pictures of local files
+
+---
+ .../main/app/presenter-view.js                | 26 +++++++++++--------
+ 1 file changed, 15 insertions(+), 11 deletions(-)
+
+diff --git a/apps/presentationeditor/main/app/presenter-view.js b/apps/presentationeditor/main/app/presenter-view.js
+index 125b45e7..cd04caf7 100644
+--- a/apps/presentationeditor/main/app/presenter-view.js
++++ b/apps/presentationeditor/main/app/presenter-view.js
+@@ -162,16 +162,19 @@
+         var key = index + '/' + width;
+         return images[key] || (images[key] = api.asc_getSlideImage(index, width));
+     };
+-    // pictures arrive after the document: draw the previews again once more of them are there
+-    var picturesReady = 0;
+-    var checkPictures = function () {
+-        var map = (api.ImageLoader && api.ImageLoader.map_image_index) || {}, ready = 0;
+-        for (var id in map) if (map[id] && map[id].Image && map[id].Image.complete) ready++;
+-        if (ready === picturesReady) return;
+-        picturesReady = ready;
+-        images = {};
+-        showNext();
+-        if (ui.grid) { toggleGrid(); toggleGrid(); }
++    // the pictures of a local file are only known to the editor window: take their addresses over from there
++    var loadPictures = function () {
++        var urls;
++        try { urls = window.opener.AscCommon.g_oDocumentUrls.urls; } catch (e) { return; }
++        var list = Object.keys(urls || {}).map(function (name) { return urls[name]; });
++        if (!list.length) return;
++        window.AscCommon.g_oDocumentUrls.addUrls(urls);
++        api.ImageLoader.LoadImagesWithCallback(list, function () {
++            images = {};
++            showNext();
++            if (ui.grid) { toggleGrid(); toggleGrid(); }
++            control.DemonstrationManager.Resize();
++        });
+     };
+     var showNext = function () { if (ui.next.dataset.slide) ui.next.src = slideImage(parseInt(ui.next.dataset.slide, 10), 960); };
+     var isShown = function (index) { return control.DemonstrationManager.IsVisibleSlide(index); };
+@@ -424,7 +427,8 @@
+         window.addEventListener('beforeunload', function () { if (blank) setBlank(blank); if (zoomed) setZoom(null); });
+         update(Math.max(0, control.DemonstrationManager.SlideNum || 0));
+         tick();
+-        setInterval(function () { tick(); checkPictures(); }, 250);
++        setInterval(tick, 250);
++        loadPictures();
+     };
+     var wait = setInterval(function () {
+         api = window.editor;

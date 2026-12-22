@@ -24,7 +24,8 @@ icons/colibre: Colibre icon theme of LibreOffice by Andreas Kainz and Rizal
 Muttaqin, CC0 1.0. See icons/colibre/COPYING-ICONS.
 icons/own and icons/app: drawn for Marmota Office. Several of the toolbar icons
 follow the composition of ElixirOffice and Fluent UI System Icons (MIT,
-Copyright (c) Microsoft Corporation).
+Copyright (c) Microsoft Corporation), and a few contain parts of Colibre (CC0).
+Letter shapes in them are outlines from Source Sans 3 (SIL OFL 1.1, Adobe).
 
 Marmota Office is not affiliated with or endorsed by ElixirOffice, Euro-Office,
 Ascensio System SIA, The Document Foundation or Microsoft. ONLYOFFICE is a

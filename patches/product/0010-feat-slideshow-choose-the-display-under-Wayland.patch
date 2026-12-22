@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:07:40 +0000
+Subject: [PATCH] feat(slideshow): choose the display under Wayland
+
+---
+ desktop/slideshow.cjs | 44 ++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 35 insertions(+), 9 deletions(-)
+
+diff --git a/desktop/slideshow.cjs b/desktop/slideshow.cjs
+index 42b55ba..e90c1bf 100644
+--- a/desktop/slideshow.cjs
++++ b/desktop/slideshow.cjs
+@@ -4,19 +4,41 @@
+ // Presenter View on two displays, like PowerPoint: the presenter keeps the display they worked on, the slide show
+ // (the editor window) fills the other one. Everything goes back when the show ends. With one display the presenter
+ // window opens maximized and the editor window stays where it is, so it can still be shared in a video call.
++const fs=require('node:fs');
+ const shows=new Map(); // editor window -> {presenter,screen,before,swapped}
++// Wayland: Electron cannot say which display a window goes full screen on. The release starts the program through
++// wayland-display, which adds the display whose position stands in this file.
++const wish=process.platform==='linux'&&process.env.MARMOTA_FULLSCREEN_ON;
++const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
++let queue=Promise.resolve();
+ function usable(window){return !!window&&!window.isDestroyed();}
+ function fill(window,display){
+- if(window.isFullScreen())window.setFullScreen(false);
+- if(window.isMaximized())window.unmaximize();
+- window.setBounds(display.bounds);window.setFullScreen(true);
++ if(!wish){
++  if(window.isFullScreen())window.setFullScreen(false);
++  if(window.isMaximized())window.unmaximize();
++  window.setBounds(display.bounds);window.setFullScreen(true);
++  return;
++ }
++ queue=queue.then(async()=>{
++  if(!usable(window))return;
++  if(window.isFullScreen()){window.setFullScreen(false);await pause(250);}
++  if(!usable(window))return;
++  fs.writeFileSync(wish,display.bounds.x+' '+display.bounds.y);
++  window.setFullScreen(true);await pause(350);
++ }).catch(()=>{}).then(()=>fs.rmSync(wish,{force:true}));
++}
++// Wayland does not tell where a window is either: the presenter gets the built-in or else the main display
++function home(show,displays){
++ if(!wish)return show.screen.getDisplayMatching(show.before.bounds);
++ return displays.find(display=>display.internal||/\b(eDP|LVDS|DSI)|built-?in/i.test(display.label||''))||show.screen.getPrimaryDisplay();
+ }
+ function place(show,editor){
+- const here=show.screen.getDisplayMatching(show.before.bounds),other=show.screen.getAllDisplays().find(display=>display.id!==here.id);
++ const displays=show.screen.getAllDisplays(),here=home(show,displays),other=displays.find(display=>display.id!==here.id);
+  if(!other)return false;
+  fill(editor,show.swapped?here:other);
+  fill(show.presenter,show.swapped?other:here);
+- show.presenter.focus();
++ if(wish)queue=queue.then(()=>{if(usable(show.presenter))show.presenter.focus();});
++ else show.presenter.focus();
+  return true;
+ }
+ function start(editor,presenter,screen){
+@@ -28,10 +50,14 @@ function start(editor,presenter,screen){
+  presenter.once('closed',()=>{
+   if(shows.get(editor)===show)shows.delete(editor);
+   if(!placed||!usable(editor))return;
+-  if(!show.before.fullScreen)editor.setFullScreen(false);
+-  editor.setBounds(show.before.normal);
+-  if(show.before.maximized)editor.maximize();
+-  editor.focus();
++  const back=()=>{
++   if(!usable(editor)||shows.has(editor))return;
++   if(!show.before.fullScreen)editor.setFullScreen(false);
++   if(!wish)editor.setBounds(show.before.normal);
++   if(show.before.maximized)editor.maximize();
++   editor.focus();
++  };
++  if(wish)queue=queue.then(back);else back();
+  });
+ }
+ function action(editor,name){

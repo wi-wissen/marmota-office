@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:53:32 +0000
+Subject: [PATCH] feat: slide show and presenter view on two displays, title
+ next to the quick access buttons
+
+---
+ desktop/main.cjs                 |  2 ++
+ desktop/preload.cjs              |  1 +
+ desktop/slideshow.cjs            | 43 ++++++++++++++++++++++++++++++++
+ desktop/tabs.css                 |  4 +--
+ tests/desktop/slideshow.test.cjs | 30 ++++++++++++++++++++++
+ 5 files changed, 78 insertions(+), 2 deletions(-)
+ create mode 100644 desktop/slideshow.cjs
+ create mode 100644 tests/desktop/slideshow.test.cjs
+
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 280912c..fa7def2 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -188,6 +188,7 @@ function createSession(windowId,{pending=[],warm=false}={}){
+  const external=require('./external.cjs'),openExternal=external.handler(url=>shell.openExternal(url),()=>{if(document.live)document.contents.send('eo:action','external-error');},url=>openLocalLink(document,url));
+  document.contents.setWindowOpenHandler(details=>external.reporter(details,resources.ORIGIN)||openExternal(details));
+  document.contents.on('did-create-window',child=>{
++  require('./slideshow.cjs').start(registry.window(document.windowId)?.window,child,screen);
+   child.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+   // The Presenter View window starts on about:blank and must still load its own page; every other navigation stays blocked.
+   child.webContents.on('will-navigate',(event,url)=>{if(!external.reporter({url:event.url||url},resources.ORIGIN))event.preventDefault();});
+@@ -1049,6 +1050,7 @@ async function start() {
+     if(!captureOptions||!captureOptions.locales.includes(language))throw Error('Capture locale unavailable');
+     languageInfo=await locale.load(assets,[language]);return {...languageInfo,documentLanguage:documentLanguage(),strings:localizedStrings(),capture:true};
+   });
++  handle('slide-show',name=>require('./slideshow.cjs').action(documentWindow(),name));
+   handle('home',async()=>{
+     const recents=await require('./recent-files.cjs').metadata(settings.recents,async error=>{
+       await safety.log('file-error');await safety.log(error?.code);
+diff --git a/desktop/preload.cjs b/desktop/preload.cjs
+index 4caf652..cca2b27 100644
+--- a/desktop/preload.cjs
++++ b/desktop/preload.cjs
+@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('eoDesktop', Object.freeze({
+   recoveryClear: token => ipcRenderer.invoke('eo:recovery-clear', token),
+   recoveryRemove: id => ipcRenderer.invoke('eo:recovery-remove', id),
+   recoveryRestore: id => ipcRenderer.invoke('eo:recovery-restore', id),
++  slideShow: action => ipcRenderer.invoke('eo:slide-show', action),
+   home: () => ipcRenderer.invoke('eo:home'),
+   returnHome: () => ipcRenderer.invoke('eo:return-home'),
+   moveMenu: () => ipcRenderer.invoke('eo:move-menu'),
+diff --git a/desktop/slideshow.cjs b/desktop/slideshow.cjs
+new file mode 100644
+index 0000000..42b55ba
+--- /dev/null
++++ b/desktop/slideshow.cjs
+@@ -0,0 +1,43 @@
++/* SPDX-FileCopyrightText: 2026 Marmota Office contributors */
++/* SPDX-License-Identifier: AGPL-3.0-only */
++'use strict';
++// Presenter View on two displays, like PowerPoint: the presenter keeps the display they worked on, the slide show
++// (the editor window) fills the other one. Everything goes back when the show ends. With one display the presenter
++// window opens maximized and the editor window stays where it is, so it can still be shared in a video call.
++const shows=new Map(); // editor window -> {presenter,screen,before,swapped}
++function usable(window){return !!window&&!window.isDestroyed();}
++function fill(window,display){
++ if(window.isFullScreen())window.setFullScreen(false);
++ if(window.isMaximized())window.unmaximize();
++ window.setBounds(display.bounds);window.setFullScreen(true);
++}
++function place(show,editor){
++ const here=show.screen.getDisplayMatching(show.before.bounds),other=show.screen.getAllDisplays().find(display=>display.id!==here.id);
++ if(!other)return false;
++ fill(editor,show.swapped?here:other);
++ fill(show.presenter,show.swapped?other:here);
++ show.presenter.focus();
++ return true;
++}
++function start(editor,presenter,screen){
++ if(!usable(editor)||!usable(presenter))return;
++ const show={presenter,screen,swapped:false,before:{bounds:editor.getBounds(),normal:editor.getNormalBounds(),maximized:editor.isMaximized(),fullScreen:editor.isFullScreen()}};
++ shows.set(editor,show);
++ const placed=place(show,editor);
++ if(!placed)presenter.maximize();
++ presenter.once('closed',()=>{
++  if(shows.get(editor)===show)shows.delete(editor);
++  if(!placed||!usable(editor))return;
++  if(!show.before.fullScreen)editor.setFullScreen(false);
++  editor.setBounds(show.before.normal);
++  if(show.before.maximized)editor.maximize();
++  editor.focus();
++ });
++}
++function action(editor,name){
++ const show=shows.get(editor);
++ if(!show||!usable(editor)||!usable(show.presenter))return {canSwap:false};
++ if(name==='swap'&&show.screen.getAllDisplays().length>1){show.swapped=!show.swapped;place(show,editor);}
++ return {canSwap:show.screen.getAllDisplays().length>1};
++}
++module.exports={start,action};
+diff --git a/desktop/tabs.css b/desktop/tabs.css
+index 3e35b08..e3f68f4 100644
+--- a/desktop/tabs.css
++++ b/desktop/tabs.css
+@@ -31,9 +31,9 @@ button:focus-visible{outline:2px solid Highlight;outline-offset:-2px}
+ .compact button,.compact #tabs{app-region:no-drag}
+ .compact #tabs{flex:1}.compact .document-tab{max-width:230px;min-width:90px;border-radius:6px;border-color:transparent}.compact .document-tab.selected{border-color:var(--tab-border)}
+ #quick-access{display:flex;gap:2px;align-items:center;flex:none}#quick-access button{width:28px;height:28px;padding:4px}#quick-access svg{width:20px;height:20px;fill:currentColor}
+-#single-title{display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-width:80px;overflow:hidden}#single-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#single-dirty{font-size:8px}
++#single-title{display:flex;align-items:center;gap:8px;flex:1;min-width:80px;padding-inline-start:10px;overflow:hidden}#single-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#single-dirty{font-size:8px}
+ #command-search{flex:0 1 230px;min-width:40px;max-width:28vw;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid var(--tab-border);padding:2px 10px}
+-#drag-space{display:none}.compact #drag-space{display:block;min-width:32px;flex:none}
++#drag-space{display:none}.compact #drag-space{display:block;min-width:32px;flex:none}.compact #single-title:not([hidden])~#drag-space{flex:1}
+ #tabs[hidden],#quick-access[hidden],#single-title[hidden],#command-search[hidden],button[hidden]{display:none}
+ button:disabled{opacity:.5;cursor:default}.compact button:not(:disabled):hover{background:var(--tab-active)}
+ @media(max-width:760px){.compact #command-search{flex-basis:100px;max-width:20vw}.compact #drag-space{min-width:16px}.compact #new-tab,.compact #move-tab{min-width:24px}}
+diff --git a/tests/desktop/slideshow.test.cjs b/tests/desktop/slideshow.test.cjs
+new file mode 100644
+index 0000000..c00899f
+--- /dev/null
++++ b/tests/desktop/slideshow.test.cjs
+@@ -0,0 +1,30 @@
++/* SPDX-FileCopyrightText: 2026 Marmota Office contributors */
++/* SPDX-License-Identifier: AGPL-3.0-only */
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),{EventEmitter}=require('node:events');
++const slideshow=require('../../desktop/slideshow.cjs');
++const displays=[{id:1,bounds:{x:0,y:0,width:1920,height:1080}},{id:2,bounds:{x:1920,y:0,width:1280,height:720}}];
++class Window extends EventEmitter{
++ constructor(bounds){super();this.bounds=bounds;this.normal=bounds;this.full=false;this.max=false;}
++ isDestroyed(){return false}isFullScreen(){return this.full}setFullScreen(v){this.full=v}isMaximized(){return this.max}maximize(){this.max=true}unmaximize(){this.max=false}
++ getBounds(){return this.bounds}getNormalBounds(){return this.normal}setBounds(b){this.bounds=b}focus(){}
++}
++const screen=list=>({getAllDisplays:()=>list,getDisplayMatching:b=>list.find(d=>b.x>=d.bounds.x&&b.x<d.bounds.x+d.bounds.width)||list[0]});
++test('two displays: slides on the other one, swap, and back afterwards',()=>{
++ const editor=new Window({x:100,y:100,width:900,height:600}),presenter=new Window({x:0,y:0,width:960,height:640});
++ slideshow.start(editor,presenter,screen(displays));
++ assert.deepEqual([editor.bounds,editor.full,presenter.bounds,presenter.full],[displays[1].bounds,true,displays[0].bounds,true]);
++ assert.deepEqual(slideshow.action(editor,'state'),{canSwap:true});
++ slideshow.action(editor,'swap');
++ assert.deepEqual([editor.bounds,presenter.bounds],[displays[0].bounds,displays[1].bounds]);
++ presenter.emit('closed');
++ assert.deepEqual([editor.bounds,editor.full,editor.max],[{x:100,y:100,width:900,height:600},false,false]);
++ assert.deepEqual(slideshow.action(editor,'swap'),{canSwap:false});
++});
++test('one display: only the presenter window is maximized',()=>{
++ const before={x:100,y:100,width:900,height:600},editor=new Window(before),presenter=new Window({x:0,y:0,width:960,height:640});
++ slideshow.start(editor,presenter,screen(displays.slice(0,1)));
++ assert.deepEqual([editor.bounds,editor.full,presenter.max,presenter.full],[before,false,true,false]);
++ assert.deepEqual(slideshow.action(editor,'swap'),{canSwap:false});
++ presenter.emit('closed');assert.equal(editor.bounds,before);
++});

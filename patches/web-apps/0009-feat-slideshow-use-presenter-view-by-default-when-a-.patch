@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:53:13 +0000
+Subject: [PATCH] feat(slideshow): use presenter view by default when a second
+ display is connected
+
+---
+ apps/presentationeditor/main/app/elixir-slide/Ribbon.js | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+index 2d9c5acf..6daafe40 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
++++ b/apps/presentationeditor/main/app/elixir-slide/Ribbon.js
+@@ -362,7 +362,7 @@ define([
+             v.btnHideSlide = put('slot-elx-show-hide', v.big({ iconCls: 'toolbar__icon btn-elx-hide-slide', caption: v.txtHideSlide, hint: v.tipHideSlide, enableToggle: true }));
+             v.chUsePresenter = new Common.UI.CheckBox({ labelText: v.txtUsePresenterView, dataHint: '1', dataHintDirection: 'left', dataHintOffset: 'small' });
+             v.chUsePresenter.render($panel.find('#slot-elx-show-usepresenter'));
+-            v.chUsePresenter.setValue(Common.localStorage.getBool('pe-elx-use-presenter', false), true);
++            v.chUsePresenter.setValue(Common.localStorage.getBool('pe-elx-use-presenter', true), true);
+             v.chUsePresenter.on('change', function (cb, val) { Common.localStorage.setBool('pe-elx-use-presenter', val === 'checked' || val === true); });
+ 
+             var tbc = function () { return me.tbc(); };
+@@ -383,7 +383,8 @@ define([
+         startShow: function (current) {
+             var tbc = this.tbc();
+             if (!tbc || !this.api) return;
+-            var presenter = this.view && this.view.chUsePresenter && this.view.chUsePresenter.getValue() === 'checked';
++            // like PowerPoint: ticked by default, but it takes a second display (the button starts it on a single one)
++            var presenter = this.view && this.view.chUsePresenter && this.view.chUsePresenter.getValue() === 'checked' && window.screen.isExtended !== false;
+             tbc.onPreview(current ? this.api.getCurrentPage() : 0, !!presenter, !!current);
+             // PowerPoint shows the slide show full screen (the browser needs this user gesture)
+             if (!presenter) {

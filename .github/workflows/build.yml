@@ -1,4 +1,4 @@
-name: Testversion bauen
+name: Build test version
 on:
   push:
     branches: [main]

@@ -67,6 +67,11 @@ package() {
   cd "$WORK/app"
   npm ci --no-audit --no-fund
   export CSC_IDENTITY_AUTO_DISCOVERY=false
+  if [ "$1" = linux ]; then # start the app through wayland-display, see linux/
+    mkdir -p linux-files
+    cc -O2 -Wall -Wextra -o linux-files/wayland-display "$ROOT/linux/wayland-display.c"
+    install -m 755 "$ROOT/linux/marmota" linux-files/marmota
+  fi
   case "$1" in
     windows) npx electron-builder --win nsis zip --x64 --publish never ;;
     linux) npx electron-builder --linux ${LINUX_TARGETS:-tar.gz} --x64 --publish never ;;

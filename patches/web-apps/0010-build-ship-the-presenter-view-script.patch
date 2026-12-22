@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:55:35 +0000
+Subject: [PATCH] build: ship the presenter view script
+
+---
+ build/scripts/deploy-reporter.js | 27 +++++++++++++++------------
+ 1 file changed, 15 insertions(+), 12 deletions(-)
+
+diff --git a/build/scripts/deploy-reporter.js b/build/scripts/deploy-reporter.js
+index 6f4a7da0..a1fe0a8e 100644
+--- a/build/scripts/deploy-reporter.js
++++ b/build/scripts/deploy-reporter.js
+@@ -54,20 +54,23 @@ const PREAMBLE = [
+     ` */`,
+ ].join('\n');
+ 
+-const SRC  = path.join(REPO_ROOT, 'apps', 'presentationeditor', 'main', 'app.reporter.js');
+-const DEST = path.join(BUILD_ROOT, 'web-apps', 'apps', 'presentationeditor', 'main', 'app.reporter.js');
++// app/presenter-view.js is inlined into index.reporter.html by inline-svgs.js
++const FILES = ['app.reporter.js', path.join('app', 'presenter-view.js')];
++const MAIN  = path.join('apps', 'presentationeditor', 'main');
+ 
+ (async () => {
+-    const source = fs.readFileSync(SRC, 'utf8');
+-    const result = await minify(source, {
+-        format: {
+-            comments: false,
+-            preamble: PREAMBLE,
+-        },
+-    });
+-    ensureDir(path.dirname(DEST));
+-    fs.writeFileSync(DEST, result.code, 'utf8');
+-    console.log('deploy-reporter: app.reporter.js done');
++    for (const file of FILES) {
++        const dest = path.join(BUILD_ROOT, 'web-apps', MAIN, file);
++        const result = await minify(fs.readFileSync(path.join(REPO_ROOT, MAIN, file), 'utf8'), {
++            format: {
++                comments: false,
++                preamble: PREAMBLE,
++            },
++        });
++        ensureDir(path.dirname(dest));
++        fs.writeFileSync(dest, result.code, 'utf8');
++        console.log(`deploy-reporter: ${file} done`);
++    }
+ })().catch(err => {
+     console.error('deploy-reporter failed:', err.message || err);
+     process.exit(1);

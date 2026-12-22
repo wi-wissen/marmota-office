@@ -23,8 +23,9 @@ def convert(text, prefix, size, note):
     box = attrs.get('viewBox') or '0 0 %s %s' % tuple(attrs[k].removesuffix('px') for k in ('width', 'height'))
     x, y, w, h = (float(v) for v in re.split(r'[ ,]+', box.strip()))
     side = max(w, h)                                   # square box, artwork centred
-    art = side
-    if side in (16, 18): art = BOX[size] * side / 24   # small artwork is not blown up to the full box
+    # small icons fill about two thirds of their button like in Microsoft Office: 16 px artwork stays 16 px (crisp),
+    # 24 px artwork is drawn at 18 px
+    art = side * 24 / (16 if side <= 18 else 18) if size == 'small' else max(side, 32 if side > 18 else side * 32 / 24)
     x, y = x - (art - w) / 2, y - (art - h) / 2
     # ids are global once all icons share one page
     for i in set(re.findall(r'\bid="([^"]+)"', body)):

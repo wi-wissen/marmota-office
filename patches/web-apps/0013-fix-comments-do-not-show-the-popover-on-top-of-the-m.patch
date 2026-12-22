@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:59:01 +0000
+Subject: [PATCH] fix(comments): do not show the popover on top of the margin
+ balloon
+
+After adding the first comment, the popover opened over the new balloon and
+the same comment was visible twice: the margin is only switched on by the
+next animation frame, but the editor reports the new comment as selected
+synchronously. Take the pending render into account.
+
+Two more ways to the same double display: clicking on commented text while a
+new comment is being typed, and closing the Comments pane while the popover
+is open.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CCV1sTBnCtZkC5tab4moNR
+---
+ .../main/app/elixir-comments/Margin.js             | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/apps/documenteditor/main/app/elixir-comments/Margin.js b/apps/documenteditor/main/app/elixir-comments/Margin.js
+index 674e93e4..f5fc7275 100644
+--- a/apps/documenteditor/main/app/elixir-comments/Margin.js
++++ b/apps/documenteditor/main/app/elixir-comments/Margin.js
+@@ -112,7 +112,11 @@ define([
+             this.schedule();
+         },
+ 
+-        isOn: function () { return this.on_; },
++        // also on when the pending render will show the balloons: right after the first comment was added,
++        // on_ is still false and the floating popover would open on top of the new balloon
++        isOn: function () {
++            return this.on_ || (!!this.pending && this.wanted(this.visibleItems(), this.revisionItems()));
++        },
+ 
+         schedule: function () {
+             var me = this;
+@@ -226,6 +230,11 @@ define([
+                 $('body').toggleClass('elx-markup-on', want);
+                 this.api.asc_ElixirSetMarkupWidth(width);
+                 if (!want) { this.active = null; this.editing = null; this.hideMenu(); }
++                else if (!this.ctrl.isDummyComment && this.ctrl.popover && this.ctrl.popover.isVisible() && this.ctrl.uids.length) {
++                    // the balloon takes over from the popover (e.g. the Comments pane was closed)
++                    this.active = this.ctrl.uids[0];
++                    this.ctrl.onApiHideComment();
++                }
+                 items = this.visibleItems();
+                 revisions = this.revisionItems();
+             }
+@@ -494,7 +503,8 @@ define([
+     var margin = function () { return DE.Views.ElixirCommentMargin.instance; };
+     proto.onApiShowComment = function (uids, posX, posY, leftX, opts, hint) {
+         var m = margin();
+-        if (m && m.isOn() && !this.isDummyComment && window.DE && this.appPrefix === 'de-') {
++        if (m && m.isOn() && window.DE && this.appPrefix === 'de-') {
++            this.clearDummyComment(); // like the original: leaving a new comment for another one
+             this.uids = _.clone(uids);
+             this.isSelectedComment = !hint;
+             this.popover && this.popover.isVisible() && this.popover.hide();

@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 10:03:27 +0000
+Subject: [PATCH] fix(i18n): German names of the default styles and number
+ format
+
+---
+ apps/documenteditor/main/locale/de.json     | 6 +++---
+ apps/presentationeditor/main/locale/de.json | 2 +-
+ apps/spreadsheeteditor/main/locale/de.json  | 8 ++++----
+ 3 files changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/apps/documenteditor/main/locale/de.json b/apps/documenteditor/main/locale/de.json
+index cf938880..8410f35d 100644
+--- a/apps/documenteditor/main/locale/de.json
++++ b/apps/documenteditor/main/locale/de.json
+@@ -894,7 +894,7 @@
+   "Common.Views.FormatSettingsDialog.txtCustomWarning": "Bitte geben Sie das benutzerdefinierte Zahlenformat sorgfältig ein. Der Tabellenkalkulationseditor überprüft benutzerdefinierte Formate nicht auf Fehler, die die XLSX-Datei beeinträchtigen könnten.",
+   "Common.Views.FormatSettingsDialog.txtDate": "Datum",
+   "Common.Views.FormatSettingsDialog.txtFraction": "Bruch",
+-  "Common.Views.FormatSettingsDialog.txtGeneral": "Allgemein",
++  "Common.Views.FormatSettingsDialog.txtGeneral": "Standard",
+   "Common.Views.FormatSettingsDialog.txtNone": "Kein(e)",
+   "Common.Views.FormatSettingsDialog.txtNumber": "Nummer",
+   "Common.Views.FormatSettingsDialog.txtPercentage": "Prozentsatz",
+@@ -1704,8 +1704,8 @@
+   "DE.Controllers.Main.txtStyle_Intense_Reference": "Intensive Referenz",
+   "DE.Controllers.Main.txtStyle_List_Paragraph": "Listenabsatz",
+   "DE.Controllers.Main.txtStyle_No_List": "Keine Liste",
+-  "DE.Controllers.Main.txtStyle_No_Spacing": "Kein Abstand",
+-  "DE.Controllers.Main.txtStyle_Normal": "Normal",
++  "DE.Controllers.Main.txtStyle_No_Spacing": "Kein Leerraum",
++  "DE.Controllers.Main.txtStyle_Normal": "Standard",
+   "DE.Controllers.Main.txtStyle_Quote": "Zitat",
+   "DE.Controllers.Main.txtStyle_Strong": "Stark",
+   "DE.Controllers.Main.txtStyle_Subtitle": "Untertitel",
+diff --git a/apps/presentationeditor/main/locale/de.json b/apps/presentationeditor/main/locale/de.json
+index 1e45b1d6..f7683c4e 100644
+--- a/apps/presentationeditor/main/locale/de.json
++++ b/apps/presentationeditor/main/locale/de.json
+@@ -981,7 +981,7 @@
+   "Common.Views.FormatSettingsDialog.txtCustomWarning": "Bitte geben Sie das benutzerdefinierte Zahlenformat sorgfältig ein. Der Tabellenkalkulationseditor überprüft benutzerdefinierte Formate nicht auf Fehler, die die XLSX-Datei beeinträchtigen könnten.",
+   "Common.Views.FormatSettingsDialog.txtDate": "Datum",
+   "Common.Views.FormatSettingsDialog.txtFraction": "Bruch",
+-  "Common.Views.FormatSettingsDialog.txtGeneral": "Allgemein",
++  "Common.Views.FormatSettingsDialog.txtGeneral": "Standard",
+   "Common.Views.FormatSettingsDialog.txtNone": "Kein(e)",
+   "Common.Views.FormatSettingsDialog.txtNumber": "Nummer",
+   "Common.Views.FormatSettingsDialog.txtPercentage": "Prozentsatz",
+diff --git a/apps/spreadsheeteditor/main/locale/de.json b/apps/spreadsheeteditor/main/locale/de.json
+index 022a32b1..da76911f 100644
+--- a/apps/spreadsheeteditor/main/locale/de.json
++++ b/apps/spreadsheeteditor/main/locale/de.json
+@@ -916,7 +916,7 @@
+   "Common.Views.FormatSettingsDialog.txtCustomWarning": "Bitte geben Sie das benutzerdefinierte Zahlenformat sorgfältig ein. Der Tabellenkalkulationseditor überprüft benutzerdefinierte Formate nicht auf Fehler, die die XLSX-Datei beeinträchtigen könnten.",
+   "Common.Views.FormatSettingsDialog.txtDate": "Datum",
+   "Common.Views.FormatSettingsDialog.txtFraction": "Bruch",
+-  "Common.Views.FormatSettingsDialog.txtGeneral": "Allgemein",
++  "Common.Views.FormatSettingsDialog.txtGeneral": "Standard",
+   "Common.Views.FormatSettingsDialog.txtNone": "Kein(e)",
+   "Common.Views.FormatSettingsDialog.txtNumber": "Nummer",
+   "Common.Views.FormatSettingsDialog.txtPercentage": "Prozentsatz",
+@@ -1964,7 +1964,7 @@
+   "SSE.Controllers.Main.txtStyle_Input": "Eingabe",
+   "SSE.Controllers.Main.txtStyle_Linked_Cell": "Verknüpfte Zelle",
+   "SSE.Controllers.Main.txtStyle_Neutral": "Neutral",
+-  "SSE.Controllers.Main.txtStyle_Normal": "Normal",
++  "SSE.Controllers.Main.txtStyle_Normal": "Standard",
+   "SSE.Controllers.Main.txtStyle_Note": "Hinweis",
+   "SSE.Controllers.Main.txtStyle_Output": "Ausgabe",
+   "SSE.Controllers.Main.txtStyle_Percent": "Prozent",
+@@ -3154,7 +3154,7 @@
+   "SSE.Views.DocumentHolder.txtFilterValue": "Nach dem Wert der ausgewählten Zelle filtern",
+   "SSE.Views.DocumentHolder.txtFormula": "Funktion einfügen",
+   "SSE.Views.DocumentHolder.txtFraction": "Bruch",
+-  "SSE.Views.DocumentHolder.txtGeneral": "Allgemein",
++  "SSE.Views.DocumentHolder.txtGeneral": "Standard",
+   "SSE.Views.DocumentHolder.txtGetLink": "Link zum diesen Bereich erhalten",
+   "SSE.Views.DocumentHolder.txtGrandTotal": "Gesamtsumme",
+   "SSE.Views.DocumentHolder.txtGroup": "Gruppieren",
+@@ -5119,7 +5119,7 @@
+   "SSE.Views.Toolbar.txtFormula": "Funktion einfügen",
+   "SSE.Views.Toolbar.txtFraction": "Bruch",
+   "SSE.Views.Toolbar.txtFranc": "CHF Schweizer Franken",
+-  "SSE.Views.Toolbar.txtGeneral": "Allgemein",
++  "SSE.Views.Toolbar.txtGeneral": "Standard",
+   "SSE.Views.Toolbar.txtInteger": "Ganzzahl",
+   "SSE.Views.Toolbar.txtManageRange": "Name-Manager",
+   "SSE.Views.Toolbar.txtMergeAcross": "Alle Zellen verbinden",
