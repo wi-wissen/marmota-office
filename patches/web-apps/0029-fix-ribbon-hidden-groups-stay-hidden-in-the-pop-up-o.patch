@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 12:13:49 +0000
+Subject: [PATCH] fix(ribbon): hidden groups stay hidden in the pop-up of a
+ collapsed group
+
+---
+ apps/common/main/resources/less/elixir-ribbon.less | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/apps/common/main/resources/less/elixir-ribbon.less b/apps/common/main/resources/less/elixir-ribbon.less
+index d1f4f656..8cc2b986 100644
+--- a/apps/common/main/resources/less/elixir-ribbon.less
++++ b/apps/common/main/resources/less/elixir-ribbon.less
+@@ -204,7 +204,8 @@
+ }
+ 
+ // groups that Word shows elsewhere (DE.Controllers.RibbonTabs)
+-#toolbar .toolbar .box-panels > .panel > .elx-hidden-group {
++#toolbar .toolbar .box-panels > .panel > .elx-hidden-group,
++#toolbar .toolbar .elx-group-popup-inner > .elx-hidden-group {
+     display: none !important;
+ }
+ 
