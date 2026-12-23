@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 12:10:07 +0000
+Subject: [PATCH] fix(ui): title bar in the colour of the window; no second
+ title row while loading
+
+---
+ .../theme/elixiroffice/assets/less/overrides/header.less  | 5 +++++
+ desktop/compact-editor.js                                 | 3 ++-
+ desktop/renderer.js                                       | 2 +-
+ desktop/tabs-host.cjs                                     | 2 +-
+ desktop/tabs.css                                          | 8 ++++----
+ 5 files changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less
+index 9e6e6d3..efbe54c 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/header.less
+@@ -16,6 +16,11 @@
+   display: none !important;
+ }
+ 
++// The title bar of the window replaces this row (set while the document is loading, see Header.getPanel)
++.eo-compact-editor #app-title {
++  display: none !important;
++}
++
+ // Shared sizing override (icons are 24×24 instead of 86×20 text logos)
+ .extra #header-logo {
+   padding: 6px 6px 6px 12px;
+diff --git a/desktop/compact-editor.js b/desktop/compact-editor.js
+index cbd0370..f0d0b0e 100644
+--- a/desktop/compact-editor.js
++++ b/desktop/compact-editor.js
+@@ -35,7 +35,8 @@ window.EOCompactChrome=Object.freeze({create({win,main,bridge,isBusy=()=>false})
+   if(disposed)return;
+   const next=value===true;
+   if(!next){win.cancelAnimationFrame(searchFrame);searchFrame=null;}
+-  if(next===compact){publish();return;}
++  // The row may have been left out while loading, and the window changed since.
++  if(next===compact){if(!next&&doc.body.classList.contains('eo-compact-editor')){doc.body.classList.remove('eo-compact-editor');layoutChanged();}publish();return;}
+   if(next){
+    const item=layout?.getItem('title'),settings=win.Common?.Utils?.InternalSettings;
+    if(!title||!item||!settings)throw Error('Compact editor layout unavailable');
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index ed003d9..f9a439d 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -438,7 +438,7 @@ async function open(selected) {
+     if(warmUsable)await initialize();
+     else await new Promise((resolve,reject)=>{
+       editor=new DocsAPI.DocEditor('editor',{documentType:kind,type:'desktop',width:'100%',height:'100%',
+-        editorConfig:{mode:file.readOnly?'view':'edit',lang:info.language,...(info.region?{region:info.region}:{}),user:{id:'local',name:authorName},customization:{elixirLocal:true,autosave:false,forcesave:false,plugins:false,macros:false,features:{featuresTips:false},...(info.measurementUnit?{unit:info.measurementUnit}:{})},coEditing:{mode:'strict',change:false}},
++        editorConfig:{mode:file.readOnly?'view':'edit',lang:info.language,...(info.region?{region:info.region}:{}),user:{id:'local',name:authorName},customization:{elixirLocal:true,titleInWindow:compactMode,autosave:false,forcesave:false,plugins:false,macros:false,features:{featuresTips:false},...(info.measurementUnit?{unit:info.measurementUnit}:{})},coEditing:{mode:'strict',change:false}},
+         events:{...(!info.capture&&!file.temporary?{onRequestRename:()=>{}}:{}),onAppReady:()=>initialize().then(resolve,reject),onError:event=>reject(Error(event.data?.errorDescription||'Local editor failed'))}
+       });
+     });
+diff --git a/desktop/tabs-host.cjs b/desktop/tabs-host.cjs
+index 092dd99..4fc33a5 100644
+--- a/desktop/tabs-host.cjs
++++ b/desktop/tabs-host.cjs
+@@ -32,7 +32,7 @@ function createTabHost({BrowserWindow,WebContentsView,ipcMain,registry,session,r
+    if(!['light','dark'].includes(id))throw Error('Invalid shell appearance');
+    if(owner.frame?.effectiveFrame==='compact'){
+     if(owner.nativeRecoveryPromise){await owner.nativeRecoveryPromise;return true;}
+-    try{owner.window.setTitleBarOverlay({height:Math.ceil(COMPACT_HEIGHT*interfaceScale()),color:id==='dark'?'#23252a':'#f2f3f5',symbolColor:id==='dark'?'#f4f4f4':'#252525'});}
++    try{owner.window.setTitleBarOverlay({height:Math.ceil(COMPACT_HEIGHT*interfaceScale()),color:id==='dark'?'#1f1f1f':'#f3f3f3',symbolColor:id==='dark'?'#f4f4f4':'#252525'});}
+     catch{await recoverNative(owner);}
+    }
+    return true;
+diff --git a/desktop/tabs.css b/desktop/tabs.css
+index ffb9422..ff1b250 100644
+--- a/desktop/tabs.css
++++ b/desktop/tabs.css
+@@ -1,6 +1,6 @@
+ /* SPDX-License-Identifier: AGPL-3.0-only */
+-:root{color-scheme:light dark;font:14px system-ui,sans-serif;--tab-bg:#f2f3f5;--tab-active:#fff;--tab-text:#252525;--tab-border:#9c9fa5;--eo-module-word:#2B579A;--eo-module-cell:#217346;--eo-module-slide:#C43E1C;--eo-module-pdf:#B30B00}
+-@media(prefers-color-scheme:dark){:root{--tab-bg:#23252a;--tab-active:#383b42;--tab-text:#f4f4f4;--tab-border:#888d98;--eo-module-word:#5A82C4;--eo-module-cell:#3E9A6B;--eo-module-slide:#E06A4A;--eo-module-pdf:#D94030}}
++:root{color-scheme:light dark;font:14px system-ui,sans-serif;--tab-bg:#f3f3f3;--tab-active:#fff;--tab-text:#252525;--tab-border:#9c9fa5;--eo-module-word:#2B579A;--eo-module-cell:#217346;--eo-module-slide:#C43E1C;--eo-module-pdf:#B30B00}
++@media(prefers-color-scheme:dark){:root{--tab-bg:#1f1f1f;--tab-active:#383838;--tab-text:#f4f4f4;--tab-border:#8c8c8c;--eo-module-word:#5A82C4;--eo-module-cell:#3E9A6B;--eo-module-slide:#E06A4A;--eo-module-pdf:#D94030}}
+ *{box-sizing:border-box}body{margin:0;background:var(--tab-bg);color:var(--tab-text)}
+ #tab-bar{display:flex;height:44px;align-items:stretch;gap:4px;padding:4px;overflow:hidden}
+ #tabs{display:flex;flex:1;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:thin}
+@@ -43,8 +43,8 @@ button:disabled{opacity:.5;cursor:default}.compact button:not(:disabled):hover{b
+ 
+ .compact #drag-space,.compact #single-title{app-region:drag;user-select:none}
+ 
+-:root[data-eo-theme=light]{color-scheme:light;--tab-bg:#f2f3f5;--tab-active:#fff;--tab-text:#252525;--tab-border:#9c9fa5;--eo-module-word:#2B579A;--eo-module-cell:#217346;--eo-module-slide:#C43E1C;--eo-module-pdf:#B30B00}
+-:root[data-eo-theme=dark]{color-scheme:dark;--tab-bg:#23252a;--tab-active:#383b42;--tab-text:#f4f4f4;--tab-border:#888d98;--eo-module-word:#5A82C4;--eo-module-cell:#3E9A6B;--eo-module-slide:#E06A4A;--eo-module-pdf:#D94030}
++:root[data-eo-theme=light]{color-scheme:light;--tab-bg:#f3f3f3;--tab-active:#fff;--tab-text:#252525;--tab-border:#9c9fa5;--eo-module-word:#2B579A;--eo-module-cell:#217346;--eo-module-slide:#C43E1C;--eo-module-pdf:#B30B00}
++:root[data-eo-theme=dark]{color-scheme:dark;--tab-bg:#1f1f1f;--tab-active:#383838;--tab-text:#f4f4f4;--tab-border:#8c8c8c;--eo-module-word:#5A82C4;--eo-module-cell:#3E9A6B;--eo-module-slide:#E06A4A;--eo-module-pdf:#D94030}
+ 
+ /* The title carries no document icon, like Microsoft Office and GNOME; GNOME centres it in the window and sets it bold */
+ #single-title .document-icon{display:none}
