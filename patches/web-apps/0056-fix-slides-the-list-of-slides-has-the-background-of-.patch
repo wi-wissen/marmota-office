@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 14:43:48 +0000
+Subject: [PATCH] fix(slides): the list of slides has the background of the
+ slide area, like in PowerPoint
+
+---
+ apps/common/main/lib/controller/Themes.js | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/apps/common/main/lib/controller/Themes.js b/apps/common/main/lib/controller/Themes.js
+index af03cacc..22e2725f 100644
+--- a/apps/common/main/lib/controller/Themes.js
++++ b/apps/common/main/lib/controller/Themes.js
+@@ -191,6 +191,12 @@ define([
+ 
+         var theme_props = {};
+ 
++        // The list of slides stands on the same ground as the slide, like in PowerPoint. The engine paints it with the
++        // colour of the ribbon, and uses that colour for nothing else in the window.
++        var skin_colors = function (colors) {
++            return colors && colors['canvas-background'] ? Object.assign({}, colors, {'background-toolbar': colors['canvas-background']}) : colors;
++        }
++
+         var get_current_theme_colors = function (c) {
+             const colors = c || themeColorTokens;
+             var out_object = {};
+@@ -426,7 +432,7 @@ define([
+             if ( validate_vars(colors_obj) ) {
+                 colors_obj.type = themes_map[theme_id].type;
+                 colors_obj.name = theme_id;
+-                this.api.asc_setSkin(colors_obj);
++                this.api.asc_setSkin(skin_colors(colors_obj));
+ 
+                 if ( !(Common.Utils.isIE10 || Common.Utils.isIE11) ) {
+                     const theme_str = Common.localStorage.getItem("ui-theme");
+@@ -495,7 +501,7 @@ define([
+                 const obj = get_current_theme_colors(themeColorTokens);
+                 obj.type = window.uitheme.type ? window.uitheme.type : themes_map[theme_id] ? themes_map[theme_id].type : THEME_TYPE_LIGHT;
+                 obj.name = theme_id;
+-                api.asc_setSkin(obj);
++                api.asc_setSkin(skin_colors(obj));
+ 
+                 const is_content_dark = themes_map[theme_id] && themes_map[theme_id].type == 'dark' && window.uitheme.iscontentdark;
+                 if ( api.asc_setContentDarkMode )
