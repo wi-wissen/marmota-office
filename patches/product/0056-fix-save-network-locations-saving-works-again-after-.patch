@@ -1,0 +1,283 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 22:38:00 +0000
+Subject: [PATCH] fix(save): network locations: saving works again after the
+ server was away, clear messages
+
+---
+ desktop/artifacts.cjs               |  6 +++---
+ desktop/document-files.cjs          |  2 +-
+ desktop/errors.js                   |  4 +++-
+ desktop/file-locks.cjs              |  5 ++++-
+ desktop/files.cjs                   |  8 ++++----
+ desktop/main.cjs                    |  4 ++--
+ desktop/network-messages.cjs        | 12 +++++++++---
+ desktop/network-save.cjs            | 11 +++++++++--
+ desktop/pdf-policy.cjs              |  2 +-
+ desktop/save-as.cjs                 |  2 +-
+ desktop/save-diagnostics.cjs        |  2 +-
+ tests/desktop/network-save.test.cjs | 18 ++++++++++++++++++
+ 12 files changed, 56 insertions(+), 20 deletions(-)
+
+diff --git a/desktop/artifacts.cjs b/desktop/artifacts.cjs
+index 83fe24e..1c846e4 100644
+--- a/desktop/artifacts.cjs
++++ b/desktop/artifacts.cjs
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 'use strict';
+-const crypto=require('node:crypto'),fs=require('node:fs/promises'),path=require('node:path');
++const crypto=require('node:crypto'),fs=require('node:fs/promises'),path=require('node:path'),{sameNumbers}=require('./file-locks.cjs');
+ class Artifacts {
+  constructor(){this.records=new Map();}
+  register(saved,scope){
+@@ -14,9 +14,9 @@ class Artifacts {
+   const item=typeof id==='string'&&this.records.get(id);
+   if(!item||item.scope!==scope)throw Error('This saved file action has expired');
+   const stat=await fs.lstat(item.target);
+-  if(!stat.isFile()||stat.isSymbolicLink()||stat.ino!==item.inode||stat.dev!==item.device)throw Error('The saved file has changed. Open it with Browse.');
++  if(!stat.isFile()||stat.isSymbolicLink()||!sameNumbers(item.target,{inode:stat.ino,device:stat.dev},item))throw Error('The saved file has changed. Open it with Browse.');
+   const identity=await require('./files.cjs').fingerprint(item.target);
+-  if(identity.hash!==item.hash||identity.inode!==item.inode||identity.device!==item.device)throw Error('The saved file has changed. Open it with Browse.');
++  if(identity.hash!==item.hash||!sameNumbers(item.target,identity,item))throw Error('The saved file has changed. Open it with Browse.');
+   return item.target;
+  }
+ }
+diff --git a/desktop/document-files.cjs b/desktop/document-files.cjs
+index e95d5f6..4719119 100644
+--- a/desktop/document-files.cjs
++++ b/desktop/document-files.cjs
+@@ -20,7 +20,7 @@ async function identity(filename,{missing=false,platform=process.platform}={}){
+  if(!stat.isFile()||stat.isSymbolicLink())throw Error('Choose a regular file');
+  const canonical=await fs.realpath(target);
+  const keys=[...new Set(['path:'+target,'path:'+canonical,...nameKey(canonical,platform)])];
+- if(stat.ino!==0n)keys.push('inode:'+stat.dev+':'+stat.ino);
++ if(stat.ino!==0n&&!require('./file-locks.cjs').isGvfsPath(canonical))keys.push('inode:'+stat.dev+':'+stat.ino);
+  return {target,keys,absent:false};
+ }
+ class DocumentFiles{
+diff --git a/desktop/errors.js b/desktop/errors.js
+index 768dbac..7239e5d 100644
+--- a/desktop/errors.js
++++ b/desktop/errors.js
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ (function(factory){if(typeof module==='object'&&module.exports)module.exports=factory();else window.EODesktopErrors=factory();})(function(){
+  'use strict';
+- const fallback={saveNetworkFailed:"The network location did not accept the file. Your document is still open. Try again, or use Save As to save it on this computer.",saveNetworkUncertain:"The network location did not confirm the save, and the file there may be damaged. Your document is still open: use Save As to save it on this computer. The previous version is here:",printFailed:"Printing failed. Try again or export PDF.",printTimedOut:"Printing timed out. Try again or export PDF.",printHelperError:"The print helper failed. Try again or export PDF.",saveRestoreUncertain:'The save failed and restoring the original file could not be confirmed. Keep the backup in the same folder and use Save As for your edits.',opFileMissing:'This file is no longer available. It may have been moved or deleted.',savePermission:'Permission denied. Your edits remain open. Use Save As with a new name.',saveBusy:'The file is open elsewhere or cannot be replaced. Your edits remain open. Use Save As with a new name.',saveSpace:'The disk is full. Free space or choose another disk.',savePath:'The destination is unavailable or its path is too long. Choose another folder or filename.',saveDifferent:'Choose a different destination for the PDF copy. The original was not changed.',saveInvalid:'The conversion did not produce a valid file. The original was not changed.'};
++ const fallback={saveNetworkUnreachable:"The network location cannot be reached at the moment. Nothing was saved, and your document is still open. Try again later, or use Save As to save it on this computer.",saveOriginalChanged:"This file was changed by someone else or in another program since you opened it. It was not overwritten. Use Save As with a new name to keep both versions.",saveNetworkFailed:"The network location did not accept the file. Your document is still open. Try again, or use Save As to save it on this computer.",saveNetworkUncertain:"The network location did not confirm the save, and the file there may be damaged. Your document is still open: use Save As to save it on this computer. The previous version is here:",printFailed:"Printing failed. Try again or export PDF.",printTimedOut:"Printing timed out. Try again or export PDF.",printHelperError:"The print helper failed. Try again or export PDF.",saveRestoreUncertain:'The save failed and restoring the original file could not be confirmed. Keep the backup in the same folder and use Save As for your edits.',opFileMissing:'This file is no longer available. It may have been moved or deleted.',savePermission:'Permission denied. Your edits remain open. Use Save As with a new name.',saveBusy:'The file is open elsewhere or cannot be replaced. Your edits remain open. Use Save As with a new name.',saveSpace:'The disk is full. Free space or choose another disk.',savePath:'The destination is unavailable or its path is too long. Choose another folder or filename.',saveDifferent:'Choose a different destination for the PDF copy. The original was not changed.',saveInvalid:'The conversion did not produce a valid file. The original was not changed.'};
+  const openFallback={
+   openPermission:'ElixirOffice cannot read this file. Check its permissions or open it with File → Open.',
+   openPermissionMac:'ElixirOffice is not allowed to read this file. Allow access in System Settings → Privacy & Security → Files and Folders, or open it with File → Open.',
+@@ -56,6 +56,8 @@
+   }
+   else if(error?.rollbackUncertain||/^SAVE_RESTORE_UNCERTAIN:/.test(reason))key='saveRestoreUncertain';
+   else if(/^SAVE_NETWORK_UNCERTAIN:/.test(reason))key='saveNetworkUncertain';
++  else if(/^SAVE_NETWORK_UNREACHABLE$/.test(reason))key='saveNetworkUnreachable';
++  else if(/^(?:The original changed on disk\. Use Save As|Destination changed (?:during save|before replacement|while its backup))/.test(reason))key='saveOriginalChanged';
+   else if(/^SAVE_NETWORK_FAILED$/.test(reason))key='saveNetworkFailed';
+   else if(/^Saved file unavailable$/.test(reason))key='opFileMissing';
+   else if(['EACCES','EROFS'].includes(code))key='savePermission';
+diff --git a/desktop/file-locks.cjs b/desktop/file-locks.cjs
+index 2eef198..a26a74d 100644
+--- a/desktop/file-locks.cjs
++++ b/desktop/file-locks.cjs
+@@ -75,6 +75,9 @@ function isGvfsPath(filename,env=process.env,uid=process.getuid?.()??null,platfo
+  const under=base=>!!base&&path.isAbsolute(base)&&file.startsWith(path.resolve(base)+path.sep);
+  return under(path.join(runtime,'gvfs'))||under(path.join(home,'.gvfs'))||(Number.isInteger(uid)&&under(`/run/user/${uid}/gvfs`));
+ }
++// GVfs numbers its files anew after a lost connection, and a number can then belong to
++// another file. Stored inode and device numbers say nothing there; the content decides.
++function sameNumbers(filename,a,b){return isGvfsPath(filename)||a.inode===b.inode&&(b.device===undefined||a.device===b.device);}
+ // locks: {office:[{file,owner}], libre:{file,lock|null,unreadable?}|null}. Returns the
+ // owner to show (null when unknown) and stale lock files that may be replaced.
+ // On GVfs, an unreadable, unlisted or unparseable LibreOffice lock is treated as stale:
+@@ -180,4 +183,4 @@ async function isOriginal(current,target){
+  if(path.resolve(original)===path.resolve(target))return true;
+  try{const [a,b]=await Promise.all([fs.stat(original),fs.stat(target)]);return a.ino!==0&&a.ino===b.ino&&a.dev===b.dev;}catch{return false;}
+ }
+-module.exports={hide,officeOwnerNames,officeOwnerName,libreLockName,parseOwnerFile,buildOwnerFile,parseLibreLock,buildLibreLock,decide,inspect,writable,acquire,release,releaseSync,identity,isOriginal,processAlive,isGvfsPath,MARK};
++module.exports={hide,officeOwnerNames,officeOwnerName,libreLockName,parseOwnerFile,buildOwnerFile,parseLibreLock,buildLibreLock,decide,inspect,writable,acquire,release,releaseSync,identity,isOriginal,processAlive,isGvfsPath,sameNumbers,MARK};
+diff --git a/desktop/files.cjs b/desktop/files.cjs
+index 2aea3bd..02c425b 100644
+--- a/desktop/files.cjs
++++ b/desktop/files.cjs
+@@ -8,7 +8,7 @@ const packageGuard=require('./package-guard.cjs');
+ const retryWindow=require('./windows-io.cjs');
+ const replaceInPlace=require('./replace-fallback.cjs');
+ const writes=require('./write-scope.cjs')();
+-const networkSave=require('./network-save.cjs'),{isGvfsPath}=require('./file-locks.cjs');
++const networkSave=require('./network-save.cjs'),{isGvfsPath,sameNumbers}=require('./file-locks.cjs');
+ const {validatePath,saveFailure}=require('./file-policy.cjs');
+ const deferredBackups=new Map();
+ let diagnostic=()=>{};
+@@ -133,7 +133,7 @@ async function readSelected(target,selected,maxBytes){
+ async function atomic(target,bytes,expected,options={},access) {
+   const entry=writes.start(options);
+   let failure;
+-  try {return await atomicWrite(target,bytes,expected,entry.context,access)} catch(error) {failure=saveFailure(error);throw failure} finally {entry.finish(failure)}
++  try {return await atomicWrite(target,bytes,expected,entry.context,access)} catch(error) {failure=saveFailure(networkSave.explain(target,error));throw failure} finally {entry.finish(failure)}
+ }
+ async function atomicWrite(target, bytes, expected,options,access) {
+   const privateFile=access==='private';
+@@ -157,7 +157,7 @@ async function atomicWrite(target, bytes, expected,options,access) {
+     if (!stat.isFile() || stat.isSymbolicLink()) throw Error('Destination must be a regular file');
+     original = await run('target-fingerprint',()=>fingerprint(target));
+   } catch (e) { if (e.code !== 'ENOENT') throw e; }
+-  if (expected && (expected.absent ? !!original : !original || original.hash !== expected.hash || original.inode !== expected.inode || expected.device !== undefined && original.device !== expected.device)) throw Error('The original changed on disk. Use Save As to preserve both versions.');
++  if (expected && (expected.absent ? !!original : !original || original.hash !== expected.hash || !sameNumbers(target,original,expected))) throw Error('The original changed on disk. Use Save As to preserve both versions.');
+   if(isGvfsPath(target))return networkSave.save({target,bytes,original,options,check:retryWindow.check,fingerprint,run});
+   let backup = original ? target + backupSuffix() : null;
+   const temporaries=[],staleBackups=[],outputHash=hash(bytes);
+@@ -322,7 +322,7 @@ async function rename(expected, name) {
+   const parent = await realDirectory(path.dirname(expected.target));
+   const target = validatePath(path.join(parent, name));
+   const selected = await fingerprint(expected.target);
+-  if (selected.hash !== expected.hash || selected.inode !== expected.inode || selected.device !== expected.device)
++  if (selected.hash !== expected.hash || !sameNumbers(target,selected,expected))
+     throw Error('The original changed on disk. Reopen it before renaming.');
+   if (target === selected.target) return {...selected, name};
+   let alias;
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index d67ad26..2ba8c35 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -1232,7 +1232,7 @@ async function start() {
+       if(path.resolve(target)===documentState().current.target)throw Error('Save the copy to a different file. Your original file was not changed.');
+       try{
+         const destination=await fs.lstat(target);
+-        if(destination.dev===documentState().current.device&&destination.ino===documentState().current.inode)throw Error('Save the copy to a different file. Your original file was not changed.');
++        if(!fileLocks.isGvfsPath(target)&&destination.dev===documentState().current.device&&destination.ino===documentState().current.inode)throw Error('Save the copy to a different file. Your original file was not changed.');
+         const original=await fs.lstat(documentState().current.target);
+         if(destination.dev===original.dev&&destination.ino===original.ino)throw Error('Save the copy to a different file. Your original file was not changed.');
+       }catch(error){if(error.code!=='ENOENT')throw error}
+@@ -1333,7 +1333,7 @@ async function start() {
+     if(files.extension(result.filePath)!==format)throw Error('Choose the selected format extension');
+     if(documentState().current.target){
+       if(path.resolve(result.filePath)===documentState().current.target)throw Error('Export to a different file');
+-      try{const stat=await fs.stat(result.filePath);if(stat.dev===documentState().current.device&&stat.ino===documentState().current.inode)throw Error('Export to a different file');}catch(error){if(error.code!=='ENOENT')throw error;}
++      try{const stat=await fs.stat(result.filePath);if(!fileLocks.isGvfsPath(result.filePath)&&stat.dev===documentState().current.device&&stat.ino===documentState().current.inode)throw Error('Export to a different file');}catch(error){if(error.code!=='ENOENT')throw error;}
+     }
+     operationStage(token,operationId,'writing');
+     const saved=await withDestination(result.filePath,{copy:true},()=>files.atomic(result.filePath,bytes,selected?(selected.state||{absent:true}):undefined,writeOptions));
+diff --git a/desktop/network-messages.cjs b/desktop/network-messages.cjs
+index 5a24f7b..f23034d 100644
+--- a/desktop/network-messages.cjs
++++ b/desktop/network-messages.cjs
+@@ -1,10 +1,16 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 'use strict';
+ module.exports={
+- en:{saveNetworkFailed:'The network location did not accept the file. Your document is still open. Try again, or use Save As to save it on this computer.',
++ en:{saveNetworkUnreachable:'The network location cannot be reached at the moment. Nothing was saved, and your document is still open. Try again later, or use Save As to save it on this computer.',
++  saveOriginalChanged:'This file was changed by someone else or in another program since you opened it. It was not overwritten. Use Save As with a new name to keep both versions.',
++  saveNetworkFailed:'The network location did not accept the file. Your document is still open. Try again, or use Save As to save it on this computer.',
+   saveNetworkUncertain:'The network location did not confirm the save, and the file there may be damaged. Your document is still open: use Save As to save it on this computer. The previous version is here:'},
+- de:{saveNetworkFailed:'Das Netzlaufwerk hat die Datei nicht angenommen. Ihr Dokument ist noch geöffnet. Versuchen Sie es noch einmal oder speichern Sie es mit „Speichern unter“ auf diesem Computer.',
++ de:{saveNetworkUnreachable:'Das Netzlaufwerk ist gerade nicht erreichbar. Es wurde nichts gespeichert, Ihr Dokument ist noch geöffnet. Versuchen Sie es später noch einmal oder speichern Sie es mit „Speichern unter“ auf diesem Computer.',
++  saveOriginalChanged:'Diese Datei wurde seit dem Öffnen von jemand anderem oder in einem anderen Programm geändert. Sie wurde nicht überschrieben. Speichern Sie mit „Speichern unter“ unter einem neuen Namen, dann bleiben beide Fassungen erhalten.',
++  saveNetworkFailed:'Das Netzlaufwerk hat die Datei nicht angenommen. Ihr Dokument ist noch geöffnet. Versuchen Sie es noch einmal oder speichern Sie es mit „Speichern unter“ auf diesem Computer.',
+   saveNetworkUncertain:'Das Netzlaufwerk hat das Speichern nicht bestätigt, die Datei dort ist vielleicht beschädigt. Ihr Dokument ist noch geöffnet: Speichern Sie es mit „Speichern unter“ auf diesem Computer. Die vorherige Fassung liegt hier:'},
+- fr:{saveNetworkFailed:'L’emplacement réseau n’a pas accepté le fichier. Votre document est toujours ouvert. Réessayez ou utilisez Enregistrer sous pour l’enregistrer sur cet ordinateur.',
++ fr:{saveNetworkUnreachable:'L’emplacement réseau n’est pas accessible pour le moment. Rien n’a été enregistré et votre document est toujours ouvert. Réessayez plus tard ou utilisez Enregistrer sous pour l’enregistrer sur cet ordinateur.',
++  saveOriginalChanged:'Ce fichier a été modifié par une autre personne ou dans un autre programme depuis son ouverture. Il n’a pas été remplacé. Utilisez Enregistrer sous avec un nouveau nom pour conserver les deux versions.',
++  saveNetworkFailed:'L’emplacement réseau n’a pas accepté le fichier. Votre document est toujours ouvert. Réessayez ou utilisez Enregistrer sous pour l’enregistrer sur cet ordinateur.',
+   saveNetworkUncertain:'L’emplacement réseau n’a pas confirmé l’enregistrement et le fichier y est peut-être endommagé. Votre document est toujours ouvert : utilisez Enregistrer sous pour l’enregistrer sur cet ordinateur. La version précédente se trouve ici :'}
+ };
+diff --git a/desktop/network-save.cjs b/desktop/network-save.cjs
+index e1efc79..3ffa917 100644
+--- a/desktop/network-save.cjs
++++ b/desktop/network-save.cjs
+@@ -7,6 +7,7 @@
+ // renaming would turn the document into another file for the server. The original is kept on
+ // this computer until the new content has been read back.
+ const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
++const {isGvfsPath}=require('./file-locks.cjs');
+ const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const DAY=24*60*60*1000;
+@@ -50,7 +51,7 @@ async function save({target,bytes,original,options,check,fingerprint,run}){
+   check(options);
+   // Last look before the upload: someone else may have saved in the meantime.
+   let named=null;try{named=await run('target-stat',()=>fs.lstat(target));}catch(error){if(error.code!=='ENOENT')throw error;}
+-  if(original?!named||!named.isFile()||named.isSymbolicLink()||named.ino!==original.inode||named.size!==original.size||named.mtimeMs!==original.mtimeMs:named)
++  if(original?!named||!named.isFile()||named.isSymbolicLink()||named.size!==original.size||named.mtimeMs!==original.mtimeMs:named)
+    throw Error('Destination changed before replacement');
+   check(options);
+  }catch(error){if(backup)await fs.unlink(backup).catch(()=>{});throw error;}
+@@ -99,4 +100,10 @@ async function save({target,bytes,original,options,check,fingerprint,run}){
+  if(!original)throw Object.assign(failure('SAVE_NETWORK_FAILED'),{cause});
+  throw Object.assign(failure('SAVE_NETWORK_UNCERTAIN',await handOver(backup,target,content)),{cause});
+ }
+-module.exports={save,configure:values=>Object.assign(settings,values)};
++// The server or the network is away: nothing was written, and the next try can succeed.
++const away=new Set(['EIO','ENOTCONN','ECONNREFUSED','ECONNRESET','ECONNABORTED','EHOSTDOWN','EHOSTUNREACH','ENETDOWN','ENETUNREACH','ETIMEDOUT','ESTALE','ENODEV','ENXIO']);
++function explain(target,error){
++ if(!isGvfsPath(target)||!(away.has(error?.code)||error?.saveStep==='parent-check'&&error.code==='ENOENT'))return error;
++ return Object.assign(failure('SAVE_NETWORK_UNREACHABLE'),{cause:error,saveStep:error.saveStep});
++}
++module.exports={save,explain,configure:values=>Object.assign(settings,values)};
+diff --git a/desktop/pdf-policy.cjs b/desktop/pdf-policy.cjs
+index 326fc7b..df642de 100644
+--- a/desktop/pdf-policy.cjs
++++ b/desktop/pdf-policy.cjs
+@@ -12,6 +12,6 @@ async function assertCopyDestination(current,target){
+  // Original PDF saving waits for its separate whole-document preservation gate.
+  if(path.resolve(target)===path.resolve(current.target))throw Error('Choose a different destination for the PDF copy');
+  const selected=await fs.lstat(target).catch(error=>{if(error.code==='ENOENT')return null;throw error});
+- if(selected&&selected.ino===current.inode&&selected.dev===current.device)throw Error('Choose a different destination for the PDF copy');
++ if(selected&&!require('./file-locks.cjs').isGvfsPath(target)&&selected.ino===current.inode&&selected.dev===current.device)throw Error('Choose a different destination for the PDF copy');
+ }
+ module.exports={defaultPath,confirmCopy,assertCopyDestination};
+diff --git a/desktop/save-as.cjs b/desktop/save-as.cjs
+index 92e1414..748f10b 100644
+--- a/desktop/save-as.cjs
++++ b/desktop/save-as.cjs
+@@ -50,7 +50,7 @@ async function destinationState(target){
+  try{return await files.fingerprint(target)}catch(error){if(error.code==='ENOENT')return null;throw error;}
+ }
+ function selectionError(message){const error=Error(message);error.code='SAVE_AS_SELECTION';return error;}
+-function sameDestination(a,b){return a===null&&b===null||a&&b&&a.hash===b.hash&&a.inode===b.inode&&a.device===b.device;}
++function sameDestination(a,b){return a===null&&b===null||a&&b&&a.hash===b.hash&&require('./file-locks.cjs').sameNumbers(b.target,a,b);}
+ class Destinations{
+  constructor({now=Date.now,lifetime=10*60*1000}={}){this.now=now;this.lifetime=lifetime;this.pending=null;this.generation=0;}
+  clear(){this.pending=null;this.generation++;}
+diff --git a/desktop/save-diagnostics.cjs b/desktop/save-diagnostics.cjs
+index 9556a33..a642d4d 100644
+--- a/desktop/save-diagnostics.cjs
++++ b/desktop/save-diagnostics.cjs
+@@ -2,7 +2,7 @@
+ 'use strict';
+ const fs=require('node:fs/promises'),{constants}=require('node:fs'),path=require('node:path');
+ const steps=new Set(['parent-check','target-stat','target-fingerprint','temporary-open','temporary-write','temporary-mode','temporary-sync','temporary-stat','temporary-close','backup-copy','backup-copy-fallback','backup-open','backup-sync','backup-close','backup-fingerprint','replace','rename','target-stamp','backup-stamp','output-fingerprint','backup-cleanup','cleanup-target-check','cleanup-backup-check','failed-save-cleanup','fallback-stat','fallback-open','fallback-read','fallback-write','fallback-truncate','fallback-sync','fallback-close','save']);
+-const codes=new Set(['EPERM','EACCES','EBUSY','EIO','ENOSPC','ENOENT','EEXIST','EROFS','ENAMETOOLONG','EMFILE','ENFILE','ENOTSUP','UNKNOWN','SAVE_NETWORK_FAILED','SAVE_NETWORK_UNCERTAIN','cancelled']);
++const codes=new Set(['EPERM','EACCES','EBUSY','EIO','ENOSPC','ENOENT','EEXIST','EROFS','ENAMETOOLONG','EMFILE','ENFILE','ENOTSUP','UNKNOWN','SAVE_NETWORK_FAILED','SAVE_NETWORK_UNCERTAIN','SAVE_NETWORK_UNREACHABLE','cancelled']);
+ const version=value=>typeof value==='string'&&/^[0-9][0-9a-zA-Z.+-]{0,63}$/.test(value)?value:'unknown';
+ module.exports.create=function create(root,info={}){
+  const header={app:'ElixirOffice',version:version(info.version),electron:version(info.electron),node:version(info.node),platform:['win32','linux','darwin'].includes(info.platform)?info.platform:'unknown',windowsBuild:info.platform==='win32'?version(info.windowsBuild):'not-windows'};
+diff --git a/tests/desktop/network-save.test.cjs b/tests/desktop/network-save.test.cjs
+index d589acd..fe4a2fd 100644
+--- a/tests/desktop/network-save.test.cjs
++++ b/tests/desktop/network-save.test.cjs
+@@ -66,3 +66,21 @@ test('a cancelled save does not wait for the server',{skip},()=>place(async({tar
+  try{await assert.rejects(files.atomic(target,Buffer.from('PK new'),original,{id:'x'}),/SAVE_NETWORK_UNCERTAIN/);}finally{restore();}
+  assert.ok(Date.now()-started<2000);
+ }));
++test('saves again after a lost connection, when GVfs has numbered its files anew',{skip},()=>place(async({mount,target})=>{
++ await fs.writeFile(target,'PK old');const original=await files.read(target);
++ await fs.writeFile(path.join(mount,'other'),'');await fs.unlink(target);await fs.writeFile(target+'x','');await fs.writeFile(target,'PK old');
++ const renumbered={...original,inode:original.inode+1000,device:original.device+1};
++ await files.atomic(target,Buffer.from('PK new'),renumbered);
++ assert.equal((await fs.readFile(target)).toString(),'PK new');
++ await assert.rejects(files.atomic(target,Buffer.from('PK mine'),renumbered),error=>/someone else/.test(errors.message(Error(error.message))));
++ // A number can belong to another file afterwards: it must not count as the open one.
++ const {identity}=require('../../desktop/document-files.cjs');
++ if(identity)assert.ok(!(await identity(target)).keys.some(key=>key.startsWith('inode:')));
++}));
++test('an unreachable server has its own message and changes nothing',{skip},()=>place(async({root,target})=>{
++ await fs.writeFile(target,'PK old');const original=await files.read(target),lstat=fs.lstat;
++ fs.lstat=async(name,...rest)=>{if(name===target)throw Object.assign(Error('EIO: i/o error, lstat'),{code:'EIO'});return lstat(name,...rest);};
++ try{await assert.rejects(files.atomic(target,Buffer.from('PK new'),original),error=>/cannot be reached/.test(errors.message(Error(error.message))));}finally{fs.lstat=lstat;}
++ assert.equal((await fs.readFile(target)).toString(),'PK old');
++ await files.atomic(target,Buffer.from('PK new'),original);
++}));

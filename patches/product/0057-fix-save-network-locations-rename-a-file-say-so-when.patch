@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 22:39:32 +0000
+Subject: [PATCH] fix(save): network locations: rename a file, say so when
+ someone else has changed it
+
+---
+ desktop/errors.js                   |  2 +-
+ desktop/files.cjs                   | 12 +++++++++++-
+ desktop/network-save.cjs            | 10 +++++++++-
+ tests/desktop/network-save.test.cjs | 11 +++++++++++
+ 4 files changed, 32 insertions(+), 3 deletions(-)
+
+diff --git a/desktop/errors.js b/desktop/errors.js
+index 7239e5d..32fc11a 100644
+--- a/desktop/errors.js
++++ b/desktop/errors.js
+@@ -57,7 +57,7 @@
+   else if(error?.rollbackUncertain||/^SAVE_RESTORE_UNCERTAIN:/.test(reason))key='saveRestoreUncertain';
+   else if(/^SAVE_NETWORK_UNCERTAIN:/.test(reason))key='saveNetworkUncertain';
+   else if(/^SAVE_NETWORK_UNREACHABLE$/.test(reason))key='saveNetworkUnreachable';
+-  else if(/^(?:The original changed on disk\. Use Save As|Destination changed (?:during save|before replacement|while its backup))/.test(reason))key='saveOriginalChanged';
++  else if(/^(?:The original changed on disk\. Use Save As|Document changed during|Destination changed (?:during save|before replacement|while its backup))/.test(reason))key='saveOriginalChanged';
+   else if(/^SAVE_NETWORK_FAILED$/.test(reason))key='saveNetworkFailed';
+   else if(/^Saved file unavailable$/.test(reason))key='opFileMissing';
+   else if(['EACCES','EROFS'].includes(code))key='savePermission';
+diff --git a/desktop/files.cjs b/desktop/files.cjs
+index 02c425b..6f7f374 100644
+--- a/desktop/files.cjs
++++ b/desktop/files.cjs
+@@ -155,7 +155,7 @@ async function atomicWrite(target, bytes, expected,options,access) {
+   try {
+     const stat = await run('target-stat',()=>fs.lstat(target));
+     if (!stat.isFile() || stat.isSymbolicLink()) throw Error('Destination must be a regular file');
+-    original = await run('target-fingerprint',()=>fingerprint(target));
++    original = await run('target-fingerprint',()=>isGvfsPath(target)?networkSave.settledFingerprint(target,fingerprint):fingerprint(target));
+   } catch (e) { if (e.code !== 'ENOENT') throw e; }
+   if (expected && (expected.absent ? !!original : !original || original.hash !== expected.hash || !sameNumbers(target,original,expected))) throw Error('The original changed on disk. Use Save As to preserve both versions.');
+   if(isGvfsPath(target))return networkSave.save({target,bytes,original,options,check:retryWindow.check,fingerprint,run});
+@@ -340,6 +340,16 @@ async function rename(expected, name) {
+     }
+     return {...renamed,name};
+   }
++  if(isGvfsPath(target)){
++    // GVfs knows no hard links. The name was looked up just before, so nothing is replaced.
++    if(alias)throw Error('A file with this name already exists. Choose another name.');
++    try{
++      await fs.rename(selected.target,target);
++      const renamed=await fingerprint(target);
++      if(renamed.hash!==selected.hash)throw Error('The file changed during rename');
++      return {...renamed,name};
++    }catch(error){throw saveFailure(networkSave.explain(target,error));}
++  }
+   let linked = false;
+   try {
+     // link is exclusive: it rejects an existing destination instead of overwriting it.
+diff --git a/desktop/network-save.cjs b/desktop/network-save.cjs
+index 3ffa917..2cc7cb6 100644
+--- a/desktop/network-save.cjs
++++ b/desktop/network-save.cjs
+@@ -106,4 +106,12 @@ function explain(target,error){
+  if(!isGvfsPath(target)||!(away.has(error?.code)||error?.saveStep==='parent-check'&&error.code==='ENOENT'))return error;
+  return Object.assign(failure('SAVE_NETWORK_UNREACHABLE'),{cause:error,saveStep:error.saveStep});
+ }
+-module.exports={save,explain,configure:values=>Object.assign(settings,values)};
++// For about a second GVfs still reports the old size of a file that has changed on the server.
++async function settledFingerprint(target,fingerprint){
++ for(let attempt=0;;attempt++){
++  try{return await fingerprint(target);}
++  catch(error){if(attempt>=4||!/^Document changed during/.test(error.message))throw error;}
++  await pause(400);
++ }
++}
++module.exports={save,explain,settledFingerprint,configure:values=>Object.assign(settings,values)};
+diff --git a/tests/desktop/network-save.test.cjs b/tests/desktop/network-save.test.cjs
+index fe4a2fd..1342d11 100644
+--- a/tests/desktop/network-save.test.cjs
++++ b/tests/desktop/network-save.test.cjs
+@@ -84,3 +84,14 @@ test('an unreachable server has its own message and changes nothing',{skip},()=>
+  assert.equal((await fs.readFile(target)).toString(),'PK old');
+  await files.atomic(target,Buffer.from('PK new'),original);
+ }));
++test('renames without a hard link and without replacing another file',{skip},()=>place(async({mount,target})=>{
++ await fs.writeFile(target,'PK old');await fs.writeFile(path.join(mount,'taken.docx'),'PK other');
++ const original=await files.read(target),link=fs.link;fs.link=async()=>{throw Object.assign(Error('EPERM'),{code:'EPERM'});};
++ try{
++  await assert.rejects(files.rename(original,'taken'),/already exists/);
++  const renamed=await files.rename(original,'b');
++  await files.atomic(renamed.target,Buffer.from('PK new'),renamed);
++ }finally{fs.link=link;}
++ assert.deepEqual((await fs.readdir(mount)).sort(),['b.docx','taken.docx']);
++ assert.equal((await fs.readFile(path.join(mount,'taken.docx'))).toString(),'PK other');
++}));
