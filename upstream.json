@@ -17,5 +17,8 @@
   "intos": {
     "repository": "https://github.com/muglug/intos",
     "commit": "fef9315c14da9e4b23b4c3cac8e718998d4e4736"
+  },
+  "electron": {
+    "version": "44.13.2"
   }
 }
