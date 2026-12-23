@@ -1,0 +1,326 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 21:27:24 +0000
+Subject: [PATCH] fix(save): network locations: one upload to the same file,
+ checked afterwards, the original kept on this computer
+
+---
+ desktop/errors.js                   |  12 +++-
+ desktop/files.cjs                   |   4 +-
+ desktop/locale.cjs                  |   2 +
+ desktop/main.cjs                    |   1 +
+ desktop/network-messages.cjs        |  10 +++
+ desktop/network-save.cjs            | 102 ++++++++++++++++++++++++++++
+ desktop/save-diagnostics.cjs        |   2 +-
+ tests/desktop/network-save.test.cjs |  68 +++++++++++++++++++
+ 8 files changed, 197 insertions(+), 4 deletions(-)
+ create mode 100644 desktop/network-messages.cjs
+ create mode 100644 desktop/network-save.cjs
+ create mode 100644 tests/desktop/network-save.test.cjs
+
+diff --git a/desktop/errors.js b/desktop/errors.js
+index 94db22c..768dbac 100644
+--- a/desktop/errors.js
++++ b/desktop/errors.js
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ (function(factory){if(typeof module==='object'&&module.exports)module.exports=factory();else window.EODesktopErrors=factory();})(function(){
+  'use strict';
+- const fallback={printFailed:"Printing failed. Try again or export PDF.",printTimedOut:"Printing timed out. Try again or export PDF.",printHelperError:"The print helper failed. Try again or export PDF.",saveRestoreUncertain:'The save failed and restoring the original file could not be confirmed. Keep the backup in the same folder and use Save As for your edits.',opFileMissing:'This file is no longer available. It may have been moved or deleted.',savePermission:'Permission denied. Your edits remain open. Use Save As with a new name.',saveBusy:'The file is open elsewhere or cannot be replaced. Your edits remain open. Use Save As with a new name.',saveSpace:'The disk is full. Free space or choose another disk.',savePath:'The destination is unavailable or its path is too long. Choose another folder or filename.',saveDifferent:'Choose a different destination for the PDF copy. The original was not changed.',saveInvalid:'The conversion did not produce a valid file. The original was not changed.'};
++ const fallback={saveNetworkFailed:"The network location did not accept the file. Your document is still open. Try again, or use Save As to save it on this computer.",saveNetworkUncertain:"The network location did not confirm the save, and the file there may be damaged. Your document is still open: use Save As to save it on this computer. The previous version is here:",printFailed:"Printing failed. Try again or export PDF.",printTimedOut:"Printing timed out. Try again or export PDF.",printHelperError:"The print helper failed. Try again or export PDF.",saveRestoreUncertain:'The save failed and restoring the original file could not be confirmed. Keep the backup in the same folder and use Save As for your edits.',opFileMissing:'This file is no longer available. It may have been moved or deleted.',savePermission:'Permission denied. Your edits remain open. Use Save As with a new name.',saveBusy:'The file is open elsewhere or cannot be replaced. Your edits remain open. Use Save As with a new name.',saveSpace:'The disk is full. Free space or choose another disk.',savePath:'The destination is unavailable or its path is too long. Choose another folder or filename.',saveDifferent:'Choose a different destination for the PDF copy. The original was not changed.',saveInvalid:'The conversion did not produce a valid file. The original was not changed.'};
+  const openFallback={
+   openPermission:'ElixirOffice cannot read this file. Check its permissions or open it with File → Open.',
+   openPermissionMac:'ElixirOffice is not allowed to read this file. Allow access in System Settings → Privacy & Security → Files and Folders, or open it with File → Open.',
+@@ -41,6 +41,12 @@
+   if(typeof name!=='string'||!name||name.length>255||/[\\/\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(name))return '';
+   return ' ('+'\u2068'+name+'\u2069'+')';
+  }
++ function backupPath(reason){
++  let name;
++  try{name=JSON.parse(reason.slice('SAVE_NETWORK_UNCERTAIN:'.length));}catch{}
++  if(typeof name!=='string')return '';
++  return ' '+'\u2068'+name.replace(/[\x00-\x1f\x7f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'')+'\u2069';
++ }
+  function message(error,strings={}){
+   const reason=raw(error);let key;
+   if(error?.code==='operation-busy'||/^A local (?:operation|conversion|save|export) is already running$/.test(reason))return strings.opPreparing||'An operation is in progress. Please wait.';
+@@ -49,6 +55,8 @@
+    key=/_(?:READY|CALLBACK)_TIMEOUT$/.test(code)?'printTimedOut':['EOPRINT_RENDERER','EOPRINT_VIEWER','EOPRINT_CACHE','EOPRINT_CLEANUP'].includes(code)?'printHelperError':'printFailed';
+   }
+   else if(error?.rollbackUncertain||/^SAVE_RESTORE_UNCERTAIN:/.test(reason))key='saveRestoreUncertain';
++  else if(/^SAVE_NETWORK_UNCERTAIN:/.test(reason))key='saveNetworkUncertain';
++  else if(/^SAVE_NETWORK_FAILED$/.test(reason))key='saveNetworkFailed';
+   else if(/^Saved file unavailable$/.test(reason))key='opFileMissing';
+   else if(['EACCES','EROFS'].includes(code))key='savePermission';
+   else if(['EPERM','EBUSY'].includes(code)||/^Could not save: the file may be open in another application/.test(reason))key='saveBusy';
+@@ -56,7 +64,7 @@
+   else if(['ENOENT','ENAMETOOLONG'].includes(code)||/^This Windows path is too long/.test(reason))key='savePath';
+   else if(/^Choose a different destination for the PDF copy/.test(reason))key='saveDifferent';
+   else if(/^Invalid (?:document|PDF) output/.test(reason))key='saveInvalid';
+-  return key?(strings[key]||fallback[key])+(key==='saveRestoreUncertain'?backupLabel(error,reason):''):!code&&approved(reason,strings)?reason:(strings.error||'Unknown local file error');
++  return key?(strings[key]||fallback[key])+(key==='saveRestoreUncertain'?backupLabel(error,reason):key==='saveNetworkUncertain'?backupPath(reason):''):!code&&approved(reason,strings)?reason:(strings.error||'Unknown local file error');
+  }
+  return {message,openMessage,cancelled,raw,fallback,openFallback};
+ });
+diff --git a/desktop/files.cjs b/desktop/files.cjs
+index 386ed00..2aea3bd 100644
+--- a/desktop/files.cjs
++++ b/desktop/files.cjs
+@@ -8,6 +8,7 @@ const packageGuard=require('./package-guard.cjs');
+ const retryWindow=require('./windows-io.cjs');
+ const replaceInPlace=require('./replace-fallback.cjs');
+ const writes=require('./write-scope.cjs')();
++const networkSave=require('./network-save.cjs'),{isGvfsPath}=require('./file-locks.cjs');
+ const {validatePath,saveFailure}=require('./file-policy.cjs');
+ const deferredBackups=new Map();
+ let diagnostic=()=>{};
+@@ -157,6 +158,7 @@ async function atomicWrite(target, bytes, expected,options,access) {
+     original = await run('target-fingerprint',()=>fingerprint(target));
+   } catch (e) { if (e.code !== 'ENOENT') throw e; }
+   if (expected && (expected.absent ? !!original : !original || original.hash !== expected.hash || original.inode !== expected.inode || expected.device !== undefined && original.device !== expected.device)) throw Error('The original changed on disk. Use Save As to preserve both versions.');
++  if(isGvfsPath(target))return networkSave.save({target,bytes,original,options,check:retryWindow.check,fingerprint,run});
+   let backup = original ? target + backupSuffix() : null;
+   const temporaries=[],staleBackups=[],outputHash=hash(bytes);
+   let temporary,handle,backed=false,replaced=false,retained,staged;
+@@ -365,4 +367,4 @@ async function scoped(options,run){
+  let failure;
+  try{retryWindow.check(entry.context);return await run(entry.context)}catch(error){failure=error;throw error}finally{entry.finish(failure)}
+ }
+-module.exports = {setDiagnostics:callback=>{diagnostic=typeof callback==='function'?callback:()=>{}},cleanupBackups,resumeWrites:()=>writes.resume(),writeWarnings:()=>writes.warnings(),acknowledgeWriteWarning:key=>writes.acknowledge(key),scoped,cancelPending:options=>writes.cancel(options),fingerprint, read, atomic, rename, renameName, hash, formats, extension, systemCodePage, decodeText};
++module.exports = {configureNetworkSave:networkSave.configure,setDiagnostics:callback=>{diagnostic=typeof callback==='function'?callback:()=>{}},cleanupBackups,resumeWrites:()=>writes.resume(),writeWarnings:()=>writes.warnings(),acknowledgeWriteWarning:key=>writes.acknowledge(key),scoped,cancelPending:options=>writes.cancel(options),fingerprint, read, atomic, rename, renameName, hash, formats, extension, systemCodePage, decodeText};
+diff --git a/desktop/locale.cjs b/desktop/locale.cjs
+index cb54a02..552b55c 100644
+--- a/desktop/locale.cjs
++++ b/desktop/locale.cjs
+@@ -32,6 +32,8 @@ async function load(assets,preferred,display){
+  const language=choose(preferred,supported),strings=JSON.parse(await fs.readFile(path.join(home,'i18n',language+'.json'),'utf8'));
+  const safety=require('./save-messages.cjs');
+  strings.saveRestoreUncertain||=safety[language]||safety.en;
++ const network=require('./network-messages.cjs');
++ for(const [key,text] of Object.entries(network[language]||network.en))strings[key]||=text;
+  return {language,strings,supported};
+ }
+ module.exports={match,choose,region,load};
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index d17b4b8..d67ad26 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -943,6 +943,7 @@ async function start() {
+   saveDiagnostics=require('./save-diagnostics.cjs').create(()=>app.getPath('userData'),{version:app.getVersion(),electron:process.versions?.electron,node:process.versions?.node,platform:process.platform,windowsBuild:require('node:os').release()});
+   openDiagnostics=require('./open-diagnostics.cjs').create(()=>app.getPath('userData'),{version:app.getVersion(),electron:process.versions?.electron,platform:process.platform});
+   files.setDiagnostics(event=>saveDiagnostics.record(event));
++  files.configureNetworkSave({root:path.join(app.getPath('userData'),'network-backups'),visible:()=>app.getPath('documents')});
+   await printer.cleanup().catch(()=>safety.log('print-cleanup-failure'));
+   preferences=require('./settings-store.cjs')(app.getPath('userData'));
+   recovery=new (require('./recovery.cjs').Recovery)(app.getPath('userData'));
+diff --git a/desktop/network-messages.cjs b/desktop/network-messages.cjs
+new file mode 100644
+index 0000000..5a24f7b
+--- /dev/null
++++ b/desktop/network-messages.cjs
+@@ -0,0 +1,10 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++module.exports={
++ en:{saveNetworkFailed:'The network location did not accept the file. Your document is still open. Try again, or use Save As to save it on this computer.',
++  saveNetworkUncertain:'The network location did not confirm the save, and the file there may be damaged. Your document is still open: use Save As to save it on this computer. The previous version is here:'},
++ de:{saveNetworkFailed:'Das Netzlaufwerk hat die Datei nicht angenommen. Ihr Dokument ist noch geöffnet. Versuchen Sie es noch einmal oder speichern Sie es mit „Speichern unter“ auf diesem Computer.',
++  saveNetworkUncertain:'Das Netzlaufwerk hat das Speichern nicht bestätigt, die Datei dort ist vielleicht beschädigt. Ihr Dokument ist noch geöffnet: Speichern Sie es mit „Speichern unter“ auf diesem Computer. Die vorherige Fassung liegt hier:'},
++ fr:{saveNetworkFailed:'L’emplacement réseau n’a pas accepté le fichier. Votre document est toujours ouvert. Réessayez ou utilisez Enregistrer sous pour l’enregistrer sur cet ordinateur.',
++  saveNetworkUncertain:'L’emplacement réseau n’a pas confirmé l’enregistrement et le fichier y est peut-être endommagé. Votre document est toujours ouvert : utilisez Enregistrer sous pour l’enregistrer sur cet ordinateur. La version précédente se trouve ici :'}
++};
+diff --git a/desktop/network-save.cjs b/desktop/network-save.cjs
+new file mode 100644
+index 0000000..e1efc79
+--- /dev/null
++++ b/desktop/network-save.cjs
+@@ -0,0 +1,102 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++'use strict';
++// Saving to a network location mounted by GVfs (WebDAV, SFTP, SMB ... below /run/user/<id>/gvfs).
++// GVfs uploads a file only after close() has returned and cannot report a failed upload any more.
++// So the file is replaced with one single upload, as GNOME does it, and read back afterwards.
++// Temporary and backup files next to the document would each be an upload of their own, and
++// renaming would turn the document into another file for the server. The original is kept on
++// this computer until the new content has been read back.
++const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
++const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
++const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
++const DAY=24*60*60*1000;
++const settings={root:null,visible:null,grace:10000};
++const root=()=>settings.root||path.join(os.tmpdir(),'marmota-network-backups-'+(process.getuid?.()??'user'));
++async function writeLocal(filename,bytes){
++ const handle=await fs.open(filename,'wx',0o600);
++ try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}
++}
++async function keepOriginal(target,bytes){
++ const folder=root();await fs.mkdir(folder,{recursive:true,mode:0o700});
++ const stat=await fs.lstat(folder);
++ if(!stat.isDirectory()||stat.isSymbolicLink()||process.getuid&&stat.uid!==process.getuid())throw Error('Invalid backup folder');
++ // Copies left behind by a crash are not kept for ever.
++ for(const name of await fs.readdir(folder)){
++  const old=path.join(folder,name);
++  try{if(/^[0-9a-f]{16}\.[a-z0-9]+$/.test(name)&&Date.now()-(await fs.lstat(old)).mtimeMs>30*DAY)await fs.unlink(old);}catch{}
++ }
++ const filename=path.join(folder,crypto.randomBytes(8).toString('hex')+'.'+(path.extname(target).slice(1).toLowerCase().replace(/[^a-z0-9]/g,'')||'bak'));
++ try{await writeLocal(filename,bytes);}catch(error){await fs.unlink(filename).catch(()=>{});throw error;}
++ return filename;
++}
++// After an unclear result the original goes to a folder the user can find, under a name they know.
++async function handOver(backup,target,bytes){
++ const extension=path.extname(target),stem=path.basename(target,extension),now=new Date(),two=value=>String(value).padStart(2,'0');
++ const date=now.getFullYear()+'-'+two(now.getMonth()+1)+'-'+two(now.getDate())+' '+two(now.getHours())+'.'+two(now.getMinutes())+'.'+two(now.getSeconds());
++ try{
++  const visible=path.join(settings.visible(),stem.slice(0,60)+' ('+date+')'+extension);
++  await writeLocal(visible,bytes);await fs.unlink(backup).catch(()=>{});return visible;
++ }catch{return backup;}
++}
++const failure=(code,name)=>Object.assign(Error(code+(name?':'+JSON.stringify(name):'')),{code,...(name?{originalBackup:name}:{})});
++async function save({target,bytes,original,options,check,fingerprint,run}){
++ const outputHash=hash(bytes);let backup=null,content=null;
++ try{
++  if(original){
++   content=await run('target-fingerprint',()=>fs.readFile(target));
++   if(hash(content)!==original.hash)throw Error('Destination changed during save');
++   backup=await run('backup-copy',()=>keepOriginal(target,content));
++  }
++  check(options);
++  // Last look before the upload: someone else may have saved in the meantime.
++  let named=null;try{named=await run('target-stat',()=>fs.lstat(target));}catch(error){if(error.code!=='ENOENT')throw error;}
++  if(original?!named||!named.isFile()||named.isSymbolicLink()||named.ino!==original.inode||named.size!==original.size||named.mtimeMs!==original.mtimeMs:named)
++   throw Error('Destination changed before replacement');
++  check(options);
++ }catch(error){if(backup)await fs.unlink(backup).catch(()=>{});throw error;}
++ let writeError=null,handle;
++ try{
++  // Opening changes nothing on the server yet; a refusal here is an ordinary error.
++  handle=await run('replace',()=>fs.open(target,original?'w':'wx',0o666));
++ }catch(error){
++  if(backup&&(await fingerprint(target).catch(()=>null))?.hash===original.hash){await fs.unlink(backup).catch(()=>{});throw error;}
++  if(!backup)throw error;
++  writeError=error;
++ }
++ if(handle){
++  try{await handle.writeFile(bytes);}catch(error){writeError=error;}
++  try{await handle.close();}catch(error){writeError||=error;}
++ }
++ // GVfs answers the first question about the file when the upload is done, however long it
++ // takes. The additional time is for servers that show the new content a little later.
++ let actual=null,stopped=false;
++ const verify=async()=>{
++  const wait=settings.grace;let end=null;
++  for(let delay=50;!stopped;delay=Math.min(delay*2,1000)){
++   try{actual=await fingerprint(target);}catch(error){actual=error.code==='ENOENT'?{missing:true}:null;}
++   if(actual?.hash===outputHash&&actual.size===bytes.length)return true;
++   end??=performance.now()+(writeError?0:wait);
++   if(performance.now()>=end)return false;
++   await pause(delay);
++  }
++  return false;
++ };
++ // A cancelled save cannot be called back any more, but it must not keep the window from closing.
++ let timer,abort;const cancelled=new Promise(resolve=>{
++  abort=()=>{timer=setTimeout(resolve,Math.max(0,Math.min(2500,(options.deadline??Infinity)-Date.now()-300)),false);};
++  if(options.signal?.aborted)abort();else options.signal?.addEventListener('abort',abort,{once:true});
++ });
++ const verified=await Promise.race([run('output-fingerprint',verify),cancelled]);
++ stopped=true;clearTimeout(timer);options.signal?.removeEventListener('abort',abort);
++ if(verified){
++  if(backup)await fs.unlink(backup).catch(()=>{});
++  return {target,hash:outputHash,mode:actual.mode,inode:actual.inode,device:actual.device,bytes:bytes.length};
++ }
++ const cause=writeError||undefined;
++ if(original&&actual?.hash===original.hash&&!options.signal?.aborted){
++  await fs.unlink(backup).catch(()=>{});throw Object.assign(failure('SAVE_NETWORK_FAILED'),{cause});
++ }
++ if(!original)throw Object.assign(failure('SAVE_NETWORK_FAILED'),{cause});
++ throw Object.assign(failure('SAVE_NETWORK_UNCERTAIN',await handOver(backup,target,content)),{cause});
++}
++module.exports={save,configure:values=>Object.assign(settings,values)};
+diff --git a/desktop/save-diagnostics.cjs b/desktop/save-diagnostics.cjs
+index 59445e8..9556a33 100644
+--- a/desktop/save-diagnostics.cjs
++++ b/desktop/save-diagnostics.cjs
+@@ -2,7 +2,7 @@
+ 'use strict';
+ const fs=require('node:fs/promises'),{constants}=require('node:fs'),path=require('node:path');
+ const steps=new Set(['parent-check','target-stat','target-fingerprint','temporary-open','temporary-write','temporary-mode','temporary-sync','temporary-stat','temporary-close','backup-copy','backup-copy-fallback','backup-open','backup-sync','backup-close','backup-fingerprint','replace','rename','target-stamp','backup-stamp','output-fingerprint','backup-cleanup','cleanup-target-check','cleanup-backup-check','failed-save-cleanup','fallback-stat','fallback-open','fallback-read','fallback-write','fallback-truncate','fallback-sync','fallback-close','save']);
+-const codes=new Set(['EPERM','EACCES','EBUSY','EIO','ENOSPC','ENOENT','EEXIST','EROFS','ENAMETOOLONG','EMFILE','ENFILE','ENOTSUP','UNKNOWN','cancelled']);
++const codes=new Set(['EPERM','EACCES','EBUSY','EIO','ENOSPC','ENOENT','EEXIST','EROFS','ENAMETOOLONG','EMFILE','ENFILE','ENOTSUP','UNKNOWN','SAVE_NETWORK_FAILED','SAVE_NETWORK_UNCERTAIN','cancelled']);
+ const version=value=>typeof value==='string'&&/^[0-9][0-9a-zA-Z.+-]{0,63}$/.test(value)?value:'unknown';
+ module.exports.create=function create(root,info={}){
+  const header={app:'ElixirOffice',version:version(info.version),electron:version(info.electron),node:version(info.node),platform:['win32','linux','darwin'].includes(info.platform)?info.platform:'unknown',windowsBuild:info.platform==='win32'?version(info.windowsBuild):'not-windows'};
+diff --git a/tests/desktop/network-save.test.cjs b/tests/desktop/network-save.test.cjs
+new file mode 100644
+index 0000000..d589acd
+--- /dev/null
++++ b/tests/desktop/network-save.test.cjs
+@@ -0,0 +1,68 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++// Saves below a GVfs mount: one upload, read back, the original kept on this computer.
++const test=require('node:test'),assert=require('node:assert/strict');
++const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
++const files=require('../../desktop/files.cjs'),errors=require('../../desktop/errors.js');
++const skip=process.platform!=='linux';
++async function place(run){
++ const base=await fs.mkdtemp(path.join(os.tmpdir(),'eo-network-')),previous=process.env.XDG_RUNTIME_DIR;
++ process.env.XDG_RUNTIME_DIR=base;
++ const mount=path.join(base,'gvfs','dav:host=example.org'),root=path.join(base,'backups'),visible=path.join(base,'Documents');
++ await fs.mkdir(mount,{recursive:true});await fs.mkdir(visible);
++ files.configureNetworkSave({root,visible:()=>visible,grace:200});
++ try{await run({mount,root,visible,target:path.join(mount,'a.docx')});}
++ finally{if(previous===undefined)delete process.env.XDG_RUNTIME_DIR;else process.env.XDG_RUNTIME_DIR=previous;await fs.rm(base,{recursive:true,force:true});}
++}
++// Changes what the server has after our file was closed, like an upload that went wrong.
++function afterClose(target,change){
++ const open=fs.open;
++ fs.open=async(name,flags,...rest)=>{
++  const handle=await open(name,flags,...rest);
++  if(name===target&&['w','wx'].includes(flags)){fs.open=open;const close=handle.close.bind(handle);handle.close=async()=>{await close();await change();};}
++  return handle;
++ };
++ return ()=>{fs.open=open;};
++}
++test('replaces the same file and leaves nothing behind',{skip},()=>place(async({mount,root,target})=>{
++ await fs.writeFile(target,'PK old');const original=await files.read(target);
++ const saved=await files.atomic(target,Buffer.from('PK new'),original);
++ assert.equal((await fs.readFile(target)).toString(),'PK new');
++ assert.equal(saved.inode,original.inode);assert.equal(saved.hash,files.hash(Buffer.from('PK new')));
++ await files.atomic(target,Buffer.from('PK newer'),saved);
++ await files.atomic(path.join(mount,'b.docx'),Buffer.from('PK b'),{absent:true});
++ assert.deepEqual((await fs.readdir(mount)).sort(),['a.docx','b.docx']);assert.deepEqual(await fs.readdir(root),[]);
++}));
++test('does not overwrite a file someone else has changed',{skip},()=>place(async({root,target})=>{
++ await fs.writeFile(target,'PK old');const original=await files.read(target);await fs.writeFile(target,'PK theirs');
++ await assert.rejects(files.atomic(target,Buffer.from('PK mine'),original),/changed on disk/);
++ await assert.rejects(files.atomic(target,Buffer.from('PK mine'),{absent:true}),/changed on disk/);
++ assert.equal((await fs.readFile(target)).toString(),'PK theirs');
++}));
++test('waits for a server that shows the new content later',{skip},()=>place(async({target})=>{
++ await fs.writeFile(target,'PK old');const original=await files.read(target);
++ const restore=afterClose(target,async()=>{await fs.writeFile(target,'PK old');setTimeout(()=>fs.writeFile(target,'PK new'),80);});
++ try{await files.atomic(target,Buffer.from('PK new'),original);}finally{restore();}
++}));
++test('a refused upload is an error, the original is unchanged and nothing is left behind',{skip},()=>place(async({mount,root,visible,target})=>{
++ await fs.writeFile(target,'PK old');const original=await files.read(target);
++ const restore=afterClose(target,()=>fs.writeFile(target,'PK old'));
++ try{await assert.rejects(files.atomic(target,Buffer.from('PK new'),original),error=>error.message==='SAVE_NETWORK_FAILED'&&!error.replacementCompleted);}finally{restore();}
++ for(const folder of [root,visible])assert.deepEqual(await fs.readdir(folder),[]);
++ const missing=path.join(mount,'new.docx'),back=afterClose(missing,()=>fs.unlink(missing));
++ try{await assert.rejects(files.atomic(missing,Buffer.from('PK new'),{absent:true}),{message:'SAVE_NETWORK_FAILED'});}finally{back();}
++}));
++test('after a broken upload the original is in the documents folder and the message names it',{skip},()=>place(async({root,visible,target})=>{
++ await fs.writeFile(target,'PK old');const original=await files.read(target);
++ const restore=afterClose(target,()=>fs.writeFile(target,'PK n'));let caught;
++ try{await files.atomic(target,Buffer.from('PK new'),original);}catch(error){caught=error;}finally{restore();}
++ const [name]=await fs.readdir(visible);assert.match(name,/^a \(.+\)\.docx$/);assert.deepEqual(await fs.readdir(root),[]);
++ assert.equal((await fs.readFile(path.join(visible,name))).toString(),'PK old');
++ assert.ok(errors.message(Error("Error invoking remote method 'x': Error: "+caught.message)).includes(path.join(visible,name)));
++}));
++test('a cancelled save does not wait for the server',{skip},()=>place(async({target})=>{
++ await fs.writeFile(target,'PK old');const original=await files.read(target);files.configureNetworkSave({grace:60000});
++ const restore=afterClose(target,async()=>{await fs.writeFile(target,'PK old');setTimeout(()=>files.cancelPending({id:'x',deadline:Date.now()+600}),20);});
++ const started=Date.now();
++ try{await assert.rejects(files.atomic(target,Buffer.from('PK new'),original,{id:'x'}),/SAVE_NETWORK_UNCERTAIN/);}finally{restore();}
++ assert.ok(Date.now()-started<2000);
++}));
