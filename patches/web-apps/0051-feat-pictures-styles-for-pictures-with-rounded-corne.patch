@@ -1,0 +1,788 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:56:17 +0000
+Subject: [PATCH] feat(pictures): styles for pictures with rounded corners,
+ soft shadow or a frame
+
+---
+ .../main/lib/component/PictureStylesRibbon.js | 125 ++++++++++++++++++
+ .../main/resources/less/elixir-ribbon.less    |  49 +++++++
+ .../main/app/view/ContextTabs.js              |  16 ++-
+ apps/documenteditor/main/locale/de.json       |   9 +-
+ apps/documenteditor/main/locale/en.json       |   9 +-
+ apps/documenteditor/main/locale/es.json       |   9 +-
+ apps/documenteditor/main/locale/fr.json       |   9 +-
+ apps/documenteditor/main/locale/it.json       |   9 +-
+ apps/documenteditor/main/locale/ja.json       |   9 +-
+ apps/documenteditor/main/locale/nl.json       |   9 +-
+ apps/documenteditor/main/locale/pl.json       |   9 +-
+ apps/documenteditor/main/locale/pt-pt.json    |   9 +-
+ apps/documenteditor/main/locale/pt.json       |   9 +-
+ apps/documenteditor/main/locale/ru.json       |   9 +-
+ apps/documenteditor/main/locale/zh.json       |   9 +-
+ .../main/app/elixir-slide/ContextTabs.js      |  10 +-
+ .../main/app/elixir-slide/MiniToolbar.js      |  12 +-
+ apps/presentationeditor/main/locale/de.json   |   8 +-
+ apps/presentationeditor/main/locale/en.json   |   8 +-
+ apps/presentationeditor/main/locale/es.json   |   8 +-
+ apps/presentationeditor/main/locale/fr.json   |   8 +-
+ apps/presentationeditor/main/locale/it.json   |   8 +-
+ apps/presentationeditor/main/locale/ja.json   |   8 +-
+ apps/presentationeditor/main/locale/nl.json   |   8 +-
+ apps/presentationeditor/main/locale/pl.json   |   8 +-
+ .../presentationeditor/main/locale/pt-pt.json |   8 +-
+ apps/presentationeditor/main/locale/pt.json   |   8 +-
+ apps/presentationeditor/main/locale/ru.json   |   8 +-
+ apps/presentationeditor/main/locale/zh.json   |   8 +-
+ 29 files changed, 387 insertions(+), 29 deletions(-)
+ create mode 100644 apps/common/main/lib/component/PictureStylesRibbon.js
+
+diff --git a/apps/common/main/lib/component/PictureStylesRibbon.js b/apps/common/main/lib/component/PictureStylesRibbon.js
+new file mode 100644
+index 00000000..d836c5d7
+--- /dev/null
++++ b/apps/common/main/lib/component/PictureStylesRibbon.js
+@@ -0,0 +1,125 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Marmota Office contributors
++ * SPDX-License-Identifier: AGPL-3.0-only
++ *
++ * Common.UI.PictureStylesRibbon: the gallery of the "Picture Styles" group of the Picture Format contextual tabs. One
++ * click sets shape, border and shadow of the selected pictures, in one step of undo. Only plain properties are used,
++ * so other programs show the same.
++ *
++ *   new Common.UI.PictureStylesRibbon({
++ *       lock:  lock list of the control,
++ *       names: texts, one for each of STYLES
++ *       button: options of a button that opens the gallery, for a place without room for it
++ *       api:   fn()   the editor
++ *       done:  fn()   after a style was applied
++ *   })
++ */
++define([
++    'core',
++    'common/main/lib/component/BaseView',
++    'common/main/lib/component/Button',
++    'common/main/lib/component/Menu'
++], function () {
++    'use strict';
++
++    // Lengths in mm on a slide 338.67 mm wide, line in pt, shadow: [blur, distance, transparency in %]
++    var STYLES = [
++        {cls: 'none'},
++        {cls: 'round', radius: 4},
++        {cls: 'round-shadow', radius: 4, shadow: [8, 2, 70]},
++        {cls: 'line', radius: 4, line: 1, color: 'BFBFBF'},
++        {cls: 'frame', radius: 4, line: 6, color: 'FFFFFF', shadow: [7, 1.5, 65]},
++        {cls: 'float', radius: 2, shadow: [18, 7, 62]}
++    ];
++    var SLIDE = 338.67, PAGE = 0.6;
++
++    Common.UI.PictureStylesRibbon = Common.UI.BaseView.extend({
++
++        initialize: function (options) {
++            Common.UI.BaseView.prototype.initialize.call(this, options);
++            this.disabled = false;
++        },
++
++        render: function (parent) {
++            var me = this;
++            var pick = function (e) {
++                if (me.disabled) return;
++                me.menu && me.menu.hide();
++                me.use(STYLES[$(e.currentTarget).data('style')]);
++            };
++            this.$el = this.cmpEl = $('<div class="elx-picture-styles" role="group"></div>').appendTo(parent);
++            if (this.options.button) {
++                this.$el.addClass('only-button');
++                this.menu = new Common.UI.Menu({cls: 'elx-picture-styles-menu', items: [
++                    {template: _.template('<div class="elx-ps-grid"></div>'), stopPropagation: true}
++                ]});
++                this.btnMore = new Common.UI.Button(_.extend({
++                    parentEl: this.$el, cls: 'btn-toolbar x-huge icon-top', iconCls: 'toolbar__icon btn-elx-picture-style', menu: this.menu,
++                    dataHint: '1', dataHintDirection: 'bottom', dataHintOffset: 'small'
++                }, this.options.button));
++                this.menu.on('show:before', function (menu) {
++                    menu.$el.find('.elx-ps-grid').html(me.swatches()).off('click').on('click', '.elx-ps', pick);
++                });
++            } else {
++                this.$el.html('<div class="elx-ps-grid">' + this.swatches() + '</div>').on('click', '.elx-ps', pick);
++            }
++            this.rendered = true;
++            this.setDisabled(this.disabled);
++            return this;
++        },
++
++        swatches: function () {
++            var names = this.options.names;
++            return STYLES.map(function (style, s) {
++                var name = Common.Utils.String.htmlEncode(names[s]);
++                return '<button type="button" class="elx-ps" tabindex="-1" data-style="' + s + '" title="' + name + '" aria-label="' + name +
++                    '"><span class="elx-ps-' + style.cls + '"></span></button>';
++            }).join('');
++        },
++
++        use: function (style) {
++            var api = this.options.api(), doc = api && api.WordControl && api.WordControl.m_oLogicDocument;
++            var controller = doc && (doc.GetCurrentController ? doc.GetCurrentController() : doc.DrawingObjects);
++            if (!controller) return;
++            var scale = doc.GetWidthMM ? doc.GetWidthMM() / SLIDE : PAGE;
++
++            var stroke = new Asc.asc_CStroke();
++            if (style.line) {
++                stroke.put_type(Asc.c_oAscStrokeType.STROKE_COLOR);
++                stroke.put_color(Common.Utils.ThemeColor.getRgbColor(style.color));
++                stroke.put_width(style.line * scale * 25.4 / 72);
++                stroke.asc_putPrstDash(Asc.c_oDashType.solid);
++            } else stroke.put_type(Asc.c_oAscStrokeType.STROKE_NONE);
++
++            controller.checkSelectedObjectsAndCallback(function () {
++                controller.getSelectedObjectsByTypes(true).images.forEach(function (image) {
++                    var side = Math.min(image.extX, image.extY), geometry = AscFormat.CreateGeometry(style.radius ? 'roundRect' : 'rect'), shadow = null;
++                    image.spPr.setGeometry(geometry);
++                    // the corner is a part of the shorter side
++                    style.radius && side > 0 && geometry.setAdjValue('adj', Math.round(Math.min(0.2, style.radius * scale / side) * 100000));
++                    image.changeLine(stroke);
++                    if (style.shadow) {
++                        // less of it on a small picture
++                        var size = scale * Math.max(0.3, Math.min(1, side / (60 * scale))) * 36000;
++                        shadow = new Asc.asc_CShadowProperty();
++                        shadow.putPreset('t');
++                        shadow.blurRad = Math.round(style.shadow[0] * size);
++                        shadow.dist = Math.round(style.shadow[1] * size);
++                        shadow.putTransparency(style.shadow[2]);
++                    }
++                    image.changeShadow(shadow);
++                });
++            }, [], false, AscDFH.historydescription_Presentation_SetShapeProps);
++            doc.Document_UpdateInterfaceState();
++            this.options.done && this.options.done();
++        },
++
++        setDisabled: function (disabled) {
++            this.disabled = !!disabled;
++            if (!this.rendered) return;
++            this.$el.toggleClass('disabled', this.disabled).find('.elx-ps').prop('disabled', this.disabled);
++            this.btnMore && this.btnMore.setDisabled(this.disabled);
++        },
++        isDisabled: function () { return this.disabled; }
++    });
++});
+diff --git a/apps/common/main/resources/less/elixir-ribbon.less b/apps/common/main/resources/less/elixir-ribbon.less
+index f8fa61ea..331d5882 100644
+--- a/apps/common/main/resources/less/elixir-ribbon.less
++++ b/apps/common/main/resources/less/elixir-ribbon.less
+@@ -337,3 +337,52 @@
+         height: 32px;
+     }
+ }
++
++// Picture Styles: Common.UI.PictureStylesRibbon
++.elx-picture-styles {
++    display: inline-flex;
++    vertical-align: top;
++    &.only-button {
++        display: contents;
++    }
++    &.disabled .elx-ps-grid {
++        opacity: 0.4;
++    }
++}
++.elx-ps-grid {
++    display: flex;
++    .elx-ps {
++        width: 56px;
++        height: 50px;
++        padding: 9px 7px;
++        border: 0;
++        border-radius: 4px;
++        background: transparent;
++        &:hover:not(:disabled),
++        &:focus-visible {
++            background: @highlight-button-hover-ie;
++            background: @highlight-button-hover;
++        }
++        span {
++            display: block;
++            height: 100%;
++            box-sizing: border-box;
++            background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 48 32%22 preserveAspectRatio=%22xMidYMid slice%22%3E%3Cpath fill=%22%23bfdffa%22 d=%22M0 0h48v32H0z%22/%3E%3Ccircle cx=%2236%22 cy=%229%22 r=%223.5%22 fill=%22%23fff%22/%3E%3Cpath fill=%22%237fa9d3%22 d=%22M0 25 13 11l9 10 7-7 19 15v3H0z%22/%3E%3Cpath fill=%22%235bab6c%22 d=%22M0 25q12-4 25-1t23-1v9H0z%22/%3E%3C/svg%3E") center / cover;
++        }
++        .elx-ps-round, .elx-ps-round-shadow, .elx-ps-line, .elx-ps-frame { border-radius: 5px; }
++        .elx-ps-round-shadow { box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4); }
++        .elx-ps-line { border: 1px solid #a6a6a6; }
++        .elx-ps-frame { border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
++        .elx-ps-float { border-radius: 2px; box-shadow: 0 4px 9px rgba(0, 0, 0, 0.5); }
++    }
++}
++.elx-picture-styles-menu .elx-ps-grid {
++    flex-wrap: wrap;
++    width: 232px;
++    padding: 4px 8px;
++    box-sizing: border-box;
++    .elx-ps {
++        width: 72px;
++        height: 58px;
++    }
++}
+diff --git a/apps/documenteditor/main/app/view/ContextTabs.js b/apps/documenteditor/main/app/view/ContextTabs.js
+index 807883db..50ef648e 100644
+--- a/apps/documenteditor/main/app/view/ContextTabs.js
++++ b/apps/documenteditor/main/app/view/ContextTabs.js
+@@ -24,6 +24,7 @@ define([
+     'common/main/lib/component/RibbonMirror',
+     'common/main/lib/component/WordArtRibbon',
+     'common/main/lib/component/ShapeStylesRibbon',
++    'common/main/lib/component/PictureStylesRibbon',
+     'common/main/lib/component/ContextTabSwitch',
+     'common/main/lib/component/ChartRibbon'
+ ], function () {
+@@ -80,7 +81,7 @@ define([
+             ),
+             pictureformat: panel('pictureformat',
+                 group('adjust', null, big('elx-btn-pic-transparency') + big('elx-btn-pic-change') + big('elx-btn-pic-reset')) + SEP +
+-                group('picturestyles', 'picturestyles', big('elx-btn-pic-border') + big('elx-btn-pic-effects')) + SEP +
++                group('picturestyles', 'picturestyles', big('elx-btn-pic-styles') + big('elx-btn-pic-border') + big('elx-btn-pic-effects')) + SEP +
+                 group('accessibility', null, big('elx-btn-pic-alttext')) + SEP +
+                 group('arrange', null, big('elx-btn-pic-position') + big('elx-btn-pic-wrap') + big('elx-btn-pic-forward') +
+                     big('elx-btn-pic-backward') + big('elx-btn-pic-align') + big('elx-btn-pic-group') + big('elx-btn-pic-rotate')) + SEP +
+@@ -477,6 +478,12 @@ define([
+                         {caption: this.txtResetPictureSize, value: 'size'}
+                     ]})
+                 });
++                this.picStyles = new Common.UI.PictureStylesRibbon({
++                    names: [this.txtPicNone, this.txtPicRound, this.txtPicRoundShadow, this.txtPicLine, this.txtPicFrame, this.txtPicFloat], lock: this._baseLock(), button: {caption: this.txtPicStyles},
++                    api: function () { return DE.getController('ContextTabs').api; },
++                    done: function () { Common.NotificationCenter.trigger('edit:complete', DE.getController('Toolbar').getView('Toolbar')); }
++                });
++                this._register(t, 'elx-btn-pic-styles', this.picStyles);
+                 this.btnPicBorder = this._createOutline(t, 'elx-btn-pic-border', this.txtPictureBorder, 'toolbar__icon btn-elx-shape-outline');
+                 this.btnPicEffects = this._createEffects(t, 'elx-btn-pic-effects', this.txtPictureEffects);
+                 this.btnPicAltText = this._btn(t, 'elx-btn-pic-alttext', {iconCls: 'toolbar__icon btn-elx-alt-text', caption: this.txtAltText});
+@@ -854,6 +861,13 @@ define([
+             txtWeight: 'Weight',
+             txtShapeEffects: 'Shape Effects',
+             txtPictureBorder: 'Picture Border',
++            txtPicStyles: 'Styles',
++            txtPicNone: 'No Style',
++            txtPicRound: 'Rounded',
++            txtPicRoundShadow: 'Rounded with Shadow',
++            txtPicLine: 'Thin Border',
++            txtPicFrame: 'White Frame',
++            txtPicFloat: 'Floating',
+             txtPictureEffects: 'Picture Effects',
+             txtGroupPicturestyles: 'Picture Styles',
+             txtNoShadow: 'No Shadow',
+diff --git a/apps/documenteditor/main/locale/de.json b/apps/documenteditor/main/locale/de.json
+index b2393eed..f86a99d0 100644
+--- a/apps/documenteditor/main/locale/de.json
++++ b/apps/documenteditor/main/locale/de.json
+@@ -5684,5 +5684,12 @@
+   "DE.Views.PrintWithPreview.txtOpenPdfAfter": "PDF nach dem Export öffnen",
+   "DE.Views.PrintWithPreview.txtExportPdf": "Als PDF exportieren",
+   "DE.Views.Toolbar.tipRepeat": "Wiederholen",
+-  "DE.Views.ContextTabs.txtMoreStyles": "Weitere Formenarten"
++  "DE.Views.ContextTabs.txtMoreStyles": "Weitere Formenarten",
++  "DE.Views.ContextTabs.txtPicNone": "Ohne",
++  "DE.Views.ContextTabs.txtPicRound": "Abgerundet",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Abgerundet mit Schatten",
++  "DE.Views.ContextTabs.txtPicLine": "Feiner Rand",
++  "DE.Views.ContextTabs.txtPicFrame": "Weißer Rahmen",
++  "DE.Views.ContextTabs.txtPicFloat": "Schwebend",
++  "DE.Views.ContextTabs.txtPicStyles": "Formatvorlage"
+ }
+diff --git a/apps/documenteditor/main/locale/en.json b/apps/documenteditor/main/locale/en.json
+index 649efa1c..6a76849e 100644
+--- a/apps/documenteditor/main/locale/en.json
++++ b/apps/documenteditor/main/locale/en.json
+@@ -5684,5 +5684,12 @@
+   "DE.Views.SortOptionsDialog.textCommas": "Commas",
+   "DE.Views.SortOptionsDialog.textOther": "Other:",
+   "DE.Views.SortOptionsDialog.textCase": "Case sensitive",
+-  "DE.Views.ContextTabs.txtMoreStyles": "More Shape Styles"
++  "DE.Views.ContextTabs.txtMoreStyles": "More Shape Styles",
++  "DE.Views.ContextTabs.txtPicNone": "No Style",
++  "DE.Views.ContextTabs.txtPicRound": "Rounded",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Rounded with Shadow",
++  "DE.Views.ContextTabs.txtPicLine": "Thin Border",
++  "DE.Views.ContextTabs.txtPicFrame": "White Frame",
++  "DE.Views.ContextTabs.txtPicFloat": "Floating",
++  "DE.Views.ContextTabs.txtPicStyles": "Styles"
+ }
+diff --git a/apps/documenteditor/main/locale/es.json b/apps/documenteditor/main/locale/es.json
+index 7d15d701..f86c82c8 100644
+--- a/apps/documenteditor/main/locale/es.json
++++ b/apps/documenteditor/main/locale/es.json
+@@ -5648,5 +5648,12 @@
+   "DE.Views.SortOptionsDialog.textTabs": "Tabulaciones",
+   "DE.Views.SortOptionsDialog.textCommas": "Comas",
+   "DE.Views.SortOptionsDialog.textOther": "Otro:",
+-  "DE.Views.SortOptionsDialog.textCase": "Distinguir mayúsculas y minúsculas"
++  "DE.Views.SortOptionsDialog.textCase": "Distinguir mayúsculas y minúsculas",
++  "DE.Views.ContextTabs.txtPicNone": "Sin estilo",
++  "DE.Views.ContextTabs.txtPicRound": "Redondeado",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Redondeado con sombra",
++  "DE.Views.ContextTabs.txtPicLine": "Borde fino",
++  "DE.Views.ContextTabs.txtPicFrame": "Marco blanco",
++  "DE.Views.ContextTabs.txtPicFloat": "Flotante",
++  "DE.Views.ContextTabs.txtPicStyles": "Estilos"
+ }
+diff --git a/apps/documenteditor/main/locale/fr.json b/apps/documenteditor/main/locale/fr.json
+index 54fe2f06..3cd199bb 100644
+--- a/apps/documenteditor/main/locale/fr.json
++++ b/apps/documenteditor/main/locale/fr.json
+@@ -5684,5 +5684,12 @@
+   "DE.Views.Statusbar.txtSelectionOf": "{0} sur {1}",
+   "DE.Views.ViewTab.textPageless": "Sans pages",
+   "DE.Views.ViewTab.tipPageless": "Afficher le document comme une seule feuille continue",
+-  "DE.Views.ContextTabs.txtMoreStyles": "Plus de styles de forme"
++  "DE.Views.ContextTabs.txtMoreStyles": "Plus de styles de forme",
++  "DE.Views.ContextTabs.txtPicNone": "Aucun style",
++  "DE.Views.ContextTabs.txtPicRound": "Arrondi",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Arrondi avec ombre",
++  "DE.Views.ContextTabs.txtPicLine": "Bordure fine",
++  "DE.Views.ContextTabs.txtPicFrame": "Cadre blanc",
++  "DE.Views.ContextTabs.txtPicFloat": "Flottant",
++  "DE.Views.ContextTabs.txtPicStyles": "Styles"
+ }
+diff --git a/apps/documenteditor/main/locale/it.json b/apps/documenteditor/main/locale/it.json
+index 79707ac3..cf3268b7 100644
+--- a/apps/documenteditor/main/locale/it.json
++++ b/apps/documenteditor/main/locale/it.json
+@@ -5639,5 +5639,12 @@
+   "DE.Views.SortOptionsDialog.textTabs": "Tabulazioni",
+   "DE.Views.SortOptionsDialog.textCommas": "Virgole",
+   "DE.Views.SortOptionsDialog.textOther": "Altro:",
+-  "DE.Views.SortOptionsDialog.textCase": "Distingui maiuscole/minuscole"
++  "DE.Views.SortOptionsDialog.textCase": "Distingui maiuscole/minuscole",
++  "DE.Views.ContextTabs.txtPicNone": "Nessuno stile",
++  "DE.Views.ContextTabs.txtPicRound": "Arrotondato",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Arrotondato con ombra",
++  "DE.Views.ContextTabs.txtPicLine": "Bordo sottile",
++  "DE.Views.ContextTabs.txtPicFrame": "Cornice bianca",
++  "DE.Views.ContextTabs.txtPicFloat": "Fluttuante",
++  "DE.Views.ContextTabs.txtPicStyles": "Stili"
+ }
+diff --git a/apps/documenteditor/main/locale/ja.json b/apps/documenteditor/main/locale/ja.json
+index bccd4e4e..607f4eff 100644
+--- a/apps/documenteditor/main/locale/ja.json
++++ b/apps/documenteditor/main/locale/ja.json
+@@ -5580,5 +5580,12 @@
+   "Common.ElixirAI.SetupStrings.invalid": "有効な HTTPS エンドポイントとモデル名を入力してください。",
+   "Common.ElixirAI.SetupStrings.denied": "アクセス許可が与えられていません。AI は引き続き無効です。",
+   "Common.ElixirAI.SetupStrings.failed": "設定を保存できませんでした。AI は引き続き無効です。",
+-  "Common.ElixirAI.SetupStrings.waiting": "アクセス許可を待っています…"
++  "Common.ElixirAI.SetupStrings.waiting": "アクセス許可を待っています…",
++  "DE.Views.ContextTabs.txtPicNone": "スタイルなし",
++  "DE.Views.ContextTabs.txtPicRound": "角丸",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "角丸 (影付き)",
++  "DE.Views.ContextTabs.txtPicLine": "細い枠線",
++  "DE.Views.ContextTabs.txtPicFrame": "白いフレーム",
++  "DE.Views.ContextTabs.txtPicFloat": "浮き上がり",
++  "DE.Views.ContextTabs.txtPicStyles": "スタイル"
+ }
+diff --git a/apps/documenteditor/main/locale/nl.json b/apps/documenteditor/main/locale/nl.json
+index 7b2663e7..26b902e1 100644
+--- a/apps/documenteditor/main/locale/nl.json
++++ b/apps/documenteditor/main/locale/nl.json
+@@ -5639,5 +5639,12 @@
+   "DE.Views.SortOptionsDialog.textTabs": "Tabs",
+   "DE.Views.SortOptionsDialog.textCommas": "Komma's",
+   "DE.Views.SortOptionsDialog.textOther": "Anders:",
+-  "DE.Views.SortOptionsDialog.textCase": "Hoofdlettergevoelig"
++  "DE.Views.SortOptionsDialog.textCase": "Hoofdlettergevoelig",
++  "DE.Views.ContextTabs.txtPicNone": "Geen stijl",
++  "DE.Views.ContextTabs.txtPicRound": "Afgerond",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Afgerond met schaduw",
++  "DE.Views.ContextTabs.txtPicLine": "Dunne rand",
++  "DE.Views.ContextTabs.txtPicFrame": "Wit kader",
++  "DE.Views.ContextTabs.txtPicFloat": "Zwevend",
++  "DE.Views.ContextTabs.txtPicStyles": "Stijlen"
+ }
+diff --git a/apps/documenteditor/main/locale/pl.json b/apps/documenteditor/main/locale/pl.json
+index a663f086..15290a53 100644
+--- a/apps/documenteditor/main/locale/pl.json
++++ b/apps/documenteditor/main/locale/pl.json
+@@ -5587,5 +5587,12 @@
+   "Common.ElixirAI.SetupStrings.invalid": "Wprowadź prawidłowy punkt końcowy HTTPS i nazwę modelu.",
+   "Common.ElixirAI.SetupStrings.denied": "Nie udzielono uprawnienia. Funkcje AI nadal są wyłączone.",
+   "Common.ElixirAI.SetupStrings.failed": "Nie można zapisać ustawień. Funkcje AI nadal są wyłączone.",
+-  "Common.ElixirAI.SetupStrings.waiting": "Oczekiwanie na Twoją zgodę…"
++  "Common.ElixirAI.SetupStrings.waiting": "Oczekiwanie na Twoją zgodę…",
++  "DE.Views.ContextTabs.txtPicNone": "Bez stylu",
++  "DE.Views.ContextTabs.txtPicRound": "Zaokrąglone",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Zaokrąglone z cieniem",
++  "DE.Views.ContextTabs.txtPicLine": "Cienkie obramowanie",
++  "DE.Views.ContextTabs.txtPicFrame": "Biała ramka",
++  "DE.Views.ContextTabs.txtPicFloat": "Unoszące się",
++  "DE.Views.ContextTabs.txtPicStyles": "Style"
+ }
+diff --git a/apps/documenteditor/main/locale/pt-pt.json b/apps/documenteditor/main/locale/pt-pt.json
+index 246b6a21..cccc9c59 100644
+--- a/apps/documenteditor/main/locale/pt-pt.json
++++ b/apps/documenteditor/main/locale/pt-pt.json
+@@ -5639,5 +5639,12 @@
+   "DE.Views.SortOptionsDialog.textTabs": "Tabulações",
+   "DE.Views.SortOptionsDialog.textCommas": "Vírgulas",
+   "DE.Views.SortOptionsDialog.textOther": "Outro:",
+-  "DE.Views.SortOptionsDialog.textCase": "Diferenciar maiúsculas de minúsculas"
++  "DE.Views.SortOptionsDialog.textCase": "Diferenciar maiúsculas de minúsculas",
++  "DE.Views.ContextTabs.txtPicNone": "Sem estilo",
++  "DE.Views.ContextTabs.txtPicRound": "Arredondado",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Arredondado com sombra",
++  "DE.Views.ContextTabs.txtPicLine": "Limite fino",
++  "DE.Views.ContextTabs.txtPicFrame": "Moldura branca",
++  "DE.Views.ContextTabs.txtPicFloat": "Flutuante",
++  "DE.Views.ContextTabs.txtPicStyles": "Estilos"
+ }
+diff --git a/apps/documenteditor/main/locale/pt.json b/apps/documenteditor/main/locale/pt.json
+index 602bb2ef..7f3a75d5 100644
+--- a/apps/documenteditor/main/locale/pt.json
++++ b/apps/documenteditor/main/locale/pt.json
+@@ -5639,5 +5639,12 @@
+   "DE.Views.SortOptionsDialog.textTabs": "Tabulações",
+   "DE.Views.SortOptionsDialog.textCommas": "Vírgulas",
+   "DE.Views.SortOptionsDialog.textOther": "Outro:",
+-  "DE.Views.SortOptionsDialog.textCase": "Diferenciar maiúsculas de minúsculas"
++  "DE.Views.SortOptionsDialog.textCase": "Diferenciar maiúsculas de minúsculas",
++  "DE.Views.ContextTabs.txtPicNone": "Sem estilo",
++  "DE.Views.ContextTabs.txtPicRound": "Arredondado",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Arredondado com sombra",
++  "DE.Views.ContextTabs.txtPicLine": "Borda fina",
++  "DE.Views.ContextTabs.txtPicFrame": "Moldura branca",
++  "DE.Views.ContextTabs.txtPicFloat": "Flutuante",
++  "DE.Views.ContextTabs.txtPicStyles": "Estilos"
+ }
+diff --git a/apps/documenteditor/main/locale/ru.json b/apps/documenteditor/main/locale/ru.json
+index 4920bb30..3c56df3f 100644
+--- a/apps/documenteditor/main/locale/ru.json
++++ b/apps/documenteditor/main/locale/ru.json
+@@ -5640,5 +5640,12 @@
+   "DE.Views.SortOptionsDialog.textTabs": "Табуляция",
+   "DE.Views.SortOptionsDialog.textCommas": "Запятые",
+   "DE.Views.SortOptionsDialog.textOther": "Другой:",
+-  "DE.Views.SortOptionsDialog.textCase": "С учётом регистра"
++  "DE.Views.SortOptionsDialog.textCase": "С учётом регистра",
++  "DE.Views.ContextTabs.txtPicNone": "Без стиля",
++  "DE.Views.ContextTabs.txtPicRound": "Скруглённые углы",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "Скруглённые углы с тенью",
++  "DE.Views.ContextTabs.txtPicLine": "Тонкая граница",
++  "DE.Views.ContextTabs.txtPicFrame": "Белая рамка",
++  "DE.Views.ContextTabs.txtPicFloat": "Парящий",
++  "DE.Views.ContextTabs.txtPicStyles": "Стили"
+ }
+diff --git a/apps/documenteditor/main/locale/zh.json b/apps/documenteditor/main/locale/zh.json
+index 3698e553..8725f824 100644
+--- a/apps/documenteditor/main/locale/zh.json
++++ b/apps/documenteditor/main/locale/zh.json
+@@ -5580,5 +5580,12 @@
+   "Common.ElixirAI.SetupStrings.invalid": "请输入有效的 HTTPS 终结点和模型名称。",
+   "Common.ElixirAI.SetupStrings.denied": "未授予权限。AI 仍处于关闭状态。",
+   "Common.ElixirAI.SetupStrings.failed": "无法保存设置。AI 仍处于关闭状态。",
+-  "Common.ElixirAI.SetupStrings.waiting": "正在等待您的许可…"
++  "Common.ElixirAI.SetupStrings.waiting": "正在等待您的许可…",
++  "DE.Views.ContextTabs.txtPicNone": "无样式",
++  "DE.Views.ContextTabs.txtPicRound": "圆角",
++  "DE.Views.ContextTabs.txtPicRoundShadow": "圆角带阴影",
++  "DE.Views.ContextTabs.txtPicLine": "细边框",
++  "DE.Views.ContextTabs.txtPicFrame": "白色相框",
++  "DE.Views.ContextTabs.txtPicFloat": "悬浮",
++  "DE.Views.ContextTabs.txtPicStyles": "样式"
+ }
+diff --git a/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js b/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js
+index 71327bcd..d5f86b4f 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js
++++ b/apps/presentationeditor/main/app/elixir-slide/ContextTabs.js
+@@ -23,6 +23,7 @@ define([
+     'common/main/lib/component/ComboBorderSize',
+     'common/main/lib/component/WordArtRibbon',
+     'common/main/lib/component/ShapeStylesRibbon',
++    'common/main/lib/component/PictureStylesRibbon',
+     'common/main/lib/component/ContextTabSwitch',
+     'common/main/lib/component/ChartRibbon'
+ ], function () {
+@@ -43,6 +44,7 @@ define([
+         txtGroupRowsCols: 'Rows & Columns', txtGroupMerge: 'Merge', txtGroupTable: 'Table', txtGroupAlignment: 'Alignment',
+         txtGroupType: 'Type', txtGroupData: 'Data', txtGroupInsertShapes: 'Insert Shapes',
+         txtShapeFill: 'Shape Fill', txtShapeOutline: 'Shape Outline', txtFormatPane: 'Format Pane',
++        txtPicNone: 'No Style', txtPicRound: 'Rounded', txtPicRoundShadow: 'Rounded with Shadow', txtPicLine: 'Thin Border', txtPicFrame: 'White Frame', txtPicFloat: 'Floating',
+         txtNoFill: 'No Fill', txtNoOutline: 'No Outline', txtPictureBorder: 'Picture Border',
+         txtChangePicture: 'Change Picture', txtFromFile: 'From a File...', txtFromUrl: 'From URL...', txtFromStorage: 'From Storage',
+         txtResetPicture: 'Reset Picture', txtCrop: 'Crop', txtFill: 'Fill', txtFit: 'Fit',
+@@ -326,7 +328,7 @@ define([
+             var s = this.strings, me = this;
+             this.layout($p, [
+                 ['adjust', this.big('pf-change') + this.big('pf-reset')],
+-                ['pictureStyles', this.smallRows(['pf-border']), 'small', 'picture'],
++                ['pictureStyles', '<span class="float-left" id="pf-styles"></span><div class="elset-column">' + this.smallRows(['pf-border']) + '</div>', 'small', 'picture'],
+                 ['arrange', this.arrangeHtml('pf'), 'small'],
+                 ['size', this.big('pf-crop') + '<div class="elset-column">' + this.sizeHtml('pf') + '</div>', '', 'picturesize']
+             ]);
+@@ -335,6 +337,12 @@ define([
+             change.menu.on('item:click', function (menu, item) { me.changePicture(item.value); });
+             this.button($p, 'pf-reset', { iconCls: 'toolbar__icon btn-elx-reset-picture', caption: s.txtResetPicture })
+                 .on('click', function () { me.resetPicture(); });
++            this.pfStyles = new Common.UI.PictureStylesRibbon({
++                names: [s.txtPicNone, s.txtPicRound, s.txtPicRoundShadow, s.txtPicLine, s.txtPicFrame, s.txtPicFloat],
++                lock: [Common.enumLock.lostConnect, Common.enumLock.noSlides, Common.enumLock.disableOnStart],
++                api: function () { return me.api; }, done: function () { me.done(); }
++            }).render($p.find('#pf-styles'));
++            this.controls.push(this.pfStyles);
+             this.pfBorder = this.colorButton($p, 'pf-border', { iconCls: 'toolbar__icon btn-elx-shape-outline', caption: s.txtPictureBorder }, function (c) { me.applyShapeStroke(c); });
+             this.arrange($p, 'pf');
+             this.pfCrop = this.button($p, 'pf-crop', { iconCls: 'toolbar__icon btn-elx-crop', caption: s.txtCrop, split: true, enableToggle: true,
+diff --git a/apps/presentationeditor/main/app/elixir-slide/MiniToolbar.js b/apps/presentationeditor/main/app/elixir-slide/MiniToolbar.js
+index da92b532..1dfdfee1 100644
+--- a/apps/presentationeditor/main/app/elixir-slide/MiniToolbar.js
++++ b/apps/presentationeditor/main/app/elixir-slide/MiniToolbar.js
+@@ -6,7 +6,7 @@
+  * above the context menu of text and tables:
+  *   Font, Size, Grow Font, Shrink Font, Decrease / Increase Indent
+  *   Bold, Italic, Underline, Left, Center, Right, Highlight, Font Color, Format Painter; New Comment.
+- * Above the context menu of a shape: Styles, Fill, Outline; New Comment, of a picture: Border, Crop; New Comment.
++ * Above the context menu of a shape: Styles, Fill, Outline; New Comment, of a picture: Styles, Border, Crop; New Comment.
+  * Every command goes through the ribbon control it mirrors. Styled like the document editor's (interact.less).
+  */
+ define([
+@@ -16,6 +16,7 @@ define([
+     'common/main/lib/component/ComboBoxFonts',
+     'common/main/lib/component/ThemeColorPalette',
+     'common/main/lib/component/ShapeStylesRibbon',
++    'common/main/lib/component/PictureStylesRibbon',
+     'common/main/lib/util/MiniToolbarFollow'
+ ], function () {
+     'use strict';
+@@ -69,7 +70,7 @@ define([
+             var $el = this.$el = $('<div id="mini-toolbar" class="mini-toolbar" role="toolbar" aria-label="' + Common.Utils.String.htmlEncode(this.textMiniToolbar) + '"><div class="mini-body"><div class="mini-main">' +
+                 '<div class="mini-row">' + slots(['font-name', 'font-size', 'grow', 'shrink', 'outdent', 'indent']) + '</div>' +
+                 '<div class="mini-row">' + slots(['bold', 'italic', 'underline', 'left', 'center', 'right', 'highlight', 'fontcolor', 'painter']) + '</div>' +
+-                '</div><div class="mini-object">' + slots(['shape-style', 'shape-fill', 'shape-line', 'picture-line', 'picture-crop']) +
++                '</div><div class="mini-object">' + slots(['shape-style', 'shape-fill', 'shape-line', 'picture-style', 'picture-line', 'picture-crop']) +
+                 '</div><div class="mini-side">' + slots(['comment']) + '</div></div></div>');
+             $(document.body).append($el);
+ 
+@@ -176,6 +177,11 @@ define([
+                 apply: function (fill) { var props = new Asc.asc_CShapeProperty(); fill(props); me.api.ShapeApply(props); me.afterCommand(); },
+                 button: {cls: 'btn-toolbar x-huge icon-top', iconCls: 'toolbar__icon btn-elx-shape-style', caption: this.textStyles, hint: ''}
+             }).render($el.find('#mini-shape-style'));
++            this.pictureStyles = new Common.UI.PictureStylesRibbon({
++                names: [S.txtPicNone, S.txtPicRound, S.txtPicRoundShadow, S.txtPicLine, S.txtPicFrame, S.txtPicFloat],
++                api: function () { return me.api; }, done: function () { me.afterCommand(); },
++                button: {caption: this.textStyles}
++            }).render($el.find('#mini-picture-style'));
+             var colored = function (slot, icon, caption, color, use, more) {
+                 var b = new Common.UI.ButtonColored(_.extend({
+                     parentEl: $el.find('#mini-' + slot), cls: 'btn-toolbar x-huge icon-top', iconCls: 'toolbar__icon ' + icon, caption: caption,
+@@ -212,7 +218,7 @@ define([
+         },
+ 
+         ownMenus: function () {
+-            return _.pluck(this.colorButtons, 'menu').concat(this.shapeStyles.menu, this.btnHighlight.menu, this.btnFontColor.menu, this.cmbFontName, this.cmbFontSize);
++            return _.pluck(this.colorButtons, 'menu').concat(this.shapeStyles.menu, this.pictureStyles.menu, this.btnHighlight.menu, this.btnFontColor.menu, this.cmbFontName, this.cmbFontSize);
+         },
+ 
+         isOwn: function (el) {
+diff --git a/apps/presentationeditor/main/locale/de.json b/apps/presentationeditor/main/locale/de.json
+index 5569e787..fdaa168c 100644
+--- a/apps/presentationeditor/main/locale/de.json
++++ b/apps/presentationeditor/main/locale/de.json
+@@ -4132,5 +4132,11 @@
+   "PE.Views.SlideContextTabs.txtNoShadow": "Kein Schatten",
+   "PE.Views.SlideContextTabs.txtShadowOuter": "Schatten",
+   "PE.Views.SlideContextTabs.txtShadowOptions": "Schattenoptionen...",
+-  "PE.Views.SlideContextTabs.txtMoreStyles": "Weitere Formenarten"
++  "PE.Views.SlideContextTabs.txtMoreStyles": "Weitere Formenarten",
++  "PE.Views.SlideContextTabs.txtPicNone": "Ohne",
++  "PE.Views.SlideContextTabs.txtPicRound": "Abgerundet",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Abgerundet mit Schatten",
++  "PE.Views.SlideContextTabs.txtPicLine": "Feiner Rand",
++  "PE.Views.SlideContextTabs.txtPicFrame": "Weißer Rahmen",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Schwebend"
+ }
+diff --git a/apps/presentationeditor/main/locale/en.json b/apps/presentationeditor/main/locale/en.json
+index 06979fe3..6ab9038f 100644
+--- a/apps/presentationeditor/main/locale/en.json
++++ b/apps/presentationeditor/main/locale/en.json
+@@ -4132,5 +4132,11 @@
+   "PE.Views.SlideContextTabs.txtNoShadow": "No Shadow",
+   "PE.Views.SlideContextTabs.txtShadowOuter": "Shadow",
+   "PE.Views.SlideContextTabs.txtShadowOptions": "Shadow Options...",
+-  "PE.Views.SlideContextTabs.txtMoreStyles": "More Shape Styles"
++  "PE.Views.SlideContextTabs.txtMoreStyles": "More Shape Styles",
++  "PE.Views.SlideContextTabs.txtPicNone": "No Style",
++  "PE.Views.SlideContextTabs.txtPicRound": "Rounded",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Rounded with Shadow",
++  "PE.Views.SlideContextTabs.txtPicLine": "Thin Border",
++  "PE.Views.SlideContextTabs.txtPicFrame": "White Frame",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Floating"
+ }
+diff --git a/apps/presentationeditor/main/locale/es.json b/apps/presentationeditor/main/locale/es.json
+index 7e919d8c..b7feb4dc 100644
+--- a/apps/presentationeditor/main/locale/es.json
++++ b/apps/presentationeditor/main/locale/es.json
+@@ -4096,5 +4096,11 @@
+   "PE.Views.SlideContextTabs.txtChartStyles": "Estilos de gráfico",
+   "PE.Views.SlideContextTabs.txtLayout": "Disposición",
+   "PE.Views.SlideContextTabs.txtColorful": "Colorido",
+-  "PE.Views.SlideContextTabs.txtMonochromatic": "Monocromático"
++  "PE.Views.SlideContextTabs.txtMonochromatic": "Monocromático",
++  "PE.Views.SlideContextTabs.txtPicNone": "Sin estilo",
++  "PE.Views.SlideContextTabs.txtPicRound": "Redondeado",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Redondeado con sombra",
++  "PE.Views.SlideContextTabs.txtPicLine": "Borde fino",
++  "PE.Views.SlideContextTabs.txtPicFrame": "Marco blanco",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Flotante"
+ }
+diff --git a/apps/presentationeditor/main/locale/fr.json b/apps/presentationeditor/main/locale/fr.json
+index 342359da..361274fb 100644
+--- a/apps/presentationeditor/main/locale/fr.json
++++ b/apps/presentationeditor/main/locale/fr.json
+@@ -4132,5 +4132,11 @@
+   "PE.Views.SlideContextTabs.txtNoShadow": "Aucune ombre",
+   "PE.Views.SlideContextTabs.txtShadowOuter": "Ombre",
+   "PE.Views.SlideContextTabs.txtShadowOptions": "Options d’ombre...",
+-  "PE.Views.SlideContextTabs.txtMoreStyles": "Plus de styles de forme"
++  "PE.Views.SlideContextTabs.txtMoreStyles": "Plus de styles de forme",
++  "PE.Views.SlideContextTabs.txtPicNone": "Aucun style",
++  "PE.Views.SlideContextTabs.txtPicRound": "Arrondi",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Arrondi avec ombre",
++  "PE.Views.SlideContextTabs.txtPicLine": "Bordure fine",
++  "PE.Views.SlideContextTabs.txtPicFrame": "Cadre blanc",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Flottant"
+ }
+diff --git a/apps/presentationeditor/main/locale/it.json b/apps/presentationeditor/main/locale/it.json
+index fc2e7a89..18de81ee 100644
+--- a/apps/presentationeditor/main/locale/it.json
++++ b/apps/presentationeditor/main/locale/it.json
+@@ -3861,5 +3861,11 @@
+   "PE.Views.SlideContextTabs.txtChartStyles": "Stili grafico",
+   "PE.Views.SlideContextTabs.txtLayout": "Layout",
+   "PE.Views.SlideContextTabs.txtColorful": "Colorato",
+-  "PE.Views.SlideContextTabs.txtMonochromatic": "Monocromatico"
++  "PE.Views.SlideContextTabs.txtMonochromatic": "Monocromatico",
++  "PE.Views.SlideContextTabs.txtPicNone": "Nessuno stile",
++  "PE.Views.SlideContextTabs.txtPicRound": "Arrotondato",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Arrotondato con ombra",
++  "PE.Views.SlideContextTabs.txtPicLine": "Bordo sottile",
++  "PE.Views.SlideContextTabs.txtPicFrame": "Cornice bianca",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Fluttuante"
+ }
+diff --git a/apps/presentationeditor/main/locale/ja.json b/apps/presentationeditor/main/locale/ja.json
+index 3ad60536..f9c88ab1 100644
+--- a/apps/presentationeditor/main/locale/ja.json
++++ b/apps/presentationeditor/main/locale/ja.json
+@@ -3829,5 +3829,11 @@
+   "PE.Controllers.SlideSections.txtMoveDown": "セクションを下へ移動",
+   "PE.Controllers.SlideSections.txtRenameTitle": "セクション名の変更",
+   "PE.Controllers.SlideSections.txtSectionName": "セクション名",
+-  "PE.Controllers.SlideSections.txtLongName": "名前が長すぎます。"
++  "PE.Controllers.SlideSections.txtLongName": "名前が長すぎます。",
++  "PE.Views.SlideContextTabs.txtPicNone": "スタイルなし",
++  "PE.Views.SlideContextTabs.txtPicRound": "角丸",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "角丸 (影付き)",
++  "PE.Views.SlideContextTabs.txtPicLine": "細い枠線",
++  "PE.Views.SlideContextTabs.txtPicFrame": "白いフレーム",
++  "PE.Views.SlideContextTabs.txtPicFloat": "浮き上がり"
+ }
+diff --git a/apps/presentationeditor/main/locale/nl.json b/apps/presentationeditor/main/locale/nl.json
+index afbeedb2..00ead31a 100644
+--- a/apps/presentationeditor/main/locale/nl.json
++++ b/apps/presentationeditor/main/locale/nl.json
+@@ -4068,5 +4068,11 @@
+   "PE.Views.SlideContextTabs.txtChartStyles": "Grafiekstijlen",
+   "PE.Views.SlideContextTabs.txtLayout": "Indeling",
+   "PE.Views.SlideContextTabs.txtColorful": "Kleurrijk",
+-  "PE.Views.SlideContextTabs.txtMonochromatic": "Monochroom"
++  "PE.Views.SlideContextTabs.txtMonochromatic": "Monochroom",
++  "PE.Views.SlideContextTabs.txtPicNone": "Geen stijl",
++  "PE.Views.SlideContextTabs.txtPicRound": "Afgerond",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Afgerond met schaduw",
++  "PE.Views.SlideContextTabs.txtPicLine": "Dunne rand",
++  "PE.Views.SlideContextTabs.txtPicFrame": "Wit kader",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Zwevend"
+ }
+diff --git a/apps/presentationeditor/main/locale/pl.json b/apps/presentationeditor/main/locale/pl.json
+index 2b2fd95b..a10897c7 100644
+--- a/apps/presentationeditor/main/locale/pl.json
++++ b/apps/presentationeditor/main/locale/pl.json
+@@ -4024,5 +4024,11 @@
+   "PE.Controllers.SlideSections.txtMoveDown": "Przenieś sekcję w dół",
+   "PE.Controllers.SlideSections.txtRenameTitle": "Zmień nazwę sekcji",
+   "PE.Controllers.SlideSections.txtSectionName": "Nazwa sekcji",
+-  "PE.Controllers.SlideSections.txtLongName": "Nazwa jest zbyt długa."
++  "PE.Controllers.SlideSections.txtLongName": "Nazwa jest zbyt długa.",
++  "PE.Views.SlideContextTabs.txtPicNone": "Bez stylu",
++  "PE.Views.SlideContextTabs.txtPicRound": "Zaokrąglone",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Zaokrąglone z cieniem",
++  "PE.Views.SlideContextTabs.txtPicLine": "Cienkie obramowanie",
++  "PE.Views.SlideContextTabs.txtPicFrame": "Biała ramka",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Unoszące się"
+ }
+diff --git a/apps/presentationeditor/main/locale/pt-pt.json b/apps/presentationeditor/main/locale/pt-pt.json
+index af4db2ac..aceb7202 100644
+--- a/apps/presentationeditor/main/locale/pt-pt.json
++++ b/apps/presentationeditor/main/locale/pt-pt.json
+@@ -3373,5 +3373,11 @@
+   "PE.Views.SlideContextTabs.txtColorful": "Colorido",
+   "PE.Views.SlideContextTabs.txtMonochromatic": "Monocromático",
+   "PE.Views.Toolbar.textTabDesign": "Estrutura",
+-  "PE.Views.Toolbar.textTabSlideMaster": "Modelo Global de Diapositivos"
++  "PE.Views.Toolbar.textTabSlideMaster": "Modelo Global de Diapositivos",
++  "PE.Views.SlideContextTabs.txtPicNone": "Sem estilo",
++  "PE.Views.SlideContextTabs.txtPicRound": "Arredondado",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Arredondado com sombra",
++  "PE.Views.SlideContextTabs.txtPicLine": "Limite fino",
++  "PE.Views.SlideContextTabs.txtPicFrame": "Moldura branca",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Flutuante"
+ }
+diff --git a/apps/presentationeditor/main/locale/pt.json b/apps/presentationeditor/main/locale/pt.json
+index e24f0c27..814ed97b 100644
+--- a/apps/presentationeditor/main/locale/pt.json
++++ b/apps/presentationeditor/main/locale/pt.json
+@@ -4061,5 +4061,11 @@
+   "PE.Views.SlideContextTabs.txtChartStyles": "Estilos de Gráfico",
+   "PE.Views.SlideContextTabs.txtLayout": "Layout",
+   "PE.Views.SlideContextTabs.txtColorful": "Colorido",
+-  "PE.Views.SlideContextTabs.txtMonochromatic": "Monocromático"
++  "PE.Views.SlideContextTabs.txtMonochromatic": "Monocromático",
++  "PE.Views.SlideContextTabs.txtPicNone": "Sem estilo",
++  "PE.Views.SlideContextTabs.txtPicRound": "Arredondado",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Arredondado com sombra",
++  "PE.Views.SlideContextTabs.txtPicLine": "Borda fina",
++  "PE.Views.SlideContextTabs.txtPicFrame": "Moldura branca",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Flutuante"
+ }
+diff --git a/apps/presentationeditor/main/locale/ru.json b/apps/presentationeditor/main/locale/ru.json
+index e6f8a6dd..aedd429b 100644
+--- a/apps/presentationeditor/main/locale/ru.json
++++ b/apps/presentationeditor/main/locale/ru.json
+@@ -4062,5 +4062,11 @@
+   "PE.Views.SlideContextTabs.txtChartStyles": "Стили диаграмм",
+   "PE.Views.SlideContextTabs.txtLayout": "Макет",
+   "PE.Views.SlideContextTabs.txtColorful": "Цветная",
+-  "PE.Views.SlideContextTabs.txtMonochromatic": "Монохромная"
++  "PE.Views.SlideContextTabs.txtMonochromatic": "Монохромная",
++  "PE.Views.SlideContextTabs.txtPicNone": "Без стиля",
++  "PE.Views.SlideContextTabs.txtPicRound": "Скруглённые углы",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "Скруглённые углы с тенью",
++  "PE.Views.SlideContextTabs.txtPicLine": "Тонкая граница",
++  "PE.Views.SlideContextTabs.txtPicFrame": "Белая рамка",
++  "PE.Views.SlideContextTabs.txtPicFloat": "Парящий"
+ }
+diff --git a/apps/presentationeditor/main/locale/zh.json b/apps/presentationeditor/main/locale/zh.json
+index 6fcc07e3..1b016ba2 100644
+--- a/apps/presentationeditor/main/locale/zh.json
++++ b/apps/presentationeditor/main/locale/zh.json
+@@ -4013,5 +4013,11 @@
+   "PE.Controllers.SlideSections.txtMoveDown": "向下移动节",
+   "PE.Controllers.SlideSections.txtRenameTitle": "重命名节",
+   "PE.Controllers.SlideSections.txtSectionName": "节名称",
+-  "PE.Controllers.SlideSections.txtLongName": "名称太长。"
++  "PE.Controllers.SlideSections.txtLongName": "名称太长。",
++  "PE.Views.SlideContextTabs.txtPicNone": "无样式",
++  "PE.Views.SlideContextTabs.txtPicRound": "圆角",
++  "PE.Views.SlideContextTabs.txtPicRoundShadow": "圆角带阴影",
++  "PE.Views.SlideContextTabs.txtPicLine": "细边框",
++  "PE.Views.SlideContextTabs.txtPicFrame": "白色相框",
++  "PE.Views.SlideContextTabs.txtPicFloat": "悬浮"
+ }
