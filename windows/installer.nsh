@@ -97,4 +97,8 @@
   !insertmacro marmotaRemove Documents
   !insertmacro marmotaRemove Spreadsheets
   !insertmacro marmotaRemove Presentations
+  ${ifNot} ${isUpdated} ; the option to start with the computer, see login-start.cjs
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
+  ${endIf}
 !macroend

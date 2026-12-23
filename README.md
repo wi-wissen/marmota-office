@@ -21,6 +21,7 @@ Marmota Office is a small fork of [ElixirOffice](https://github.com/leag1234/eli
 - Presenter View has the layout PowerPoint users know: current slide, next slide, notes, timer and tools. With a second display, the slides open there and your notes stay with you, also under Wayland.
 - Slides play video and sound. YouTube videos can be added too; they are stored in the file the way PowerPoint does it.
 - Files open with the fonts installed on your computer right away, once the app has listed them after its first start.
+- The app can start with the computer, without a window, so that the first file opens faster. You turn this on in the options; the Flatpak does not have it.
 - Presentations show the fonts embedded in them, and a free font stands in for Aptos.
 - The toolbar icons come from LibreOffice (Colibre). In German, bold and italic carry F and K.
 - AI stays out of sight until you enter a service of your own in the options.
