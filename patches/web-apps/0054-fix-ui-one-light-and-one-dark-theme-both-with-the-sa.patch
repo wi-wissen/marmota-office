@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 10:03:59 +0000
+Subject: [PATCH] fix(ui): one light and one dark theme, both with the same
+ ribbon; older ones are replaced
+
+---
+ .../main/lib/controller/ExternalDiagramEditor.js   |  2 +-
+ .../main/lib/controller/ExternalOleEditor.js       |  2 +-
+ apps/common/main/lib/controller/Themes.js          | 14 +++++++-------
+ apps/common/main/lib/util/themeinit.js             |  7 +++++++
+ apps/documenteditor/main/locale/de.json            |  6 +++---
+ apps/pdfeditor/main/locale/de.json                 |  6 +++---
+ apps/presentationeditor/main/locale/de.json        |  6 +++---
+ apps/spreadsheeteditor/main/locale/de.json         |  6 +++---
+ apps/visioeditor/main/locale/de.json               |  6 +++---
+ 9 files changed, 31 insertions(+), 24 deletions(-)
+
+diff --git a/apps/common/main/lib/controller/ExternalDiagramEditor.js b/apps/common/main/lib/controller/ExternalDiagramEditor.js
+index 1a8bf378..29a6a3ad 100644
+--- a/apps/common/main/lib/controller/ExternalDiagramEditor.js
++++ b/apps/common/main/lib/controller/ExternalDiagramEditor.js
+@@ -64,7 +64,7 @@ define([
+ 
+         var createExternalEditor = function() {
+             Common.UI.HintManager.setInternalEditorLoading(true);
+-            !!customization && (customization.uiTheme = Common.localStorage.getItem("ui-theme-id", "theme-light"));
++            !!customization && (customization.uiTheme = Common.localStorage.getItem("ui-theme-id", "theme-white"));
+             externalEditor = new DocsAPI.DocEditor('id-diagram-editor-placeholder', {
+                 width       : '100%',
+                 height      : '100%',
+diff --git a/apps/common/main/lib/controller/ExternalOleEditor.js b/apps/common/main/lib/controller/ExternalOleEditor.js
+index 42393699..6c7819e6 100644
+--- a/apps/common/main/lib/controller/ExternalOleEditor.js
++++ b/apps/common/main/lib/controller/ExternalOleEditor.js
+@@ -62,7 +62,7 @@ define([
+ 
+         var createExternalEditor = function() {
+             Common.UI.HintManager.setInternalEditorLoading(true);
+-            !!customization && (customization.uiTheme = Common.localStorage.getItem("ui-theme-id", "theme-light"));
++            !!customization && (customization.uiTheme = Common.localStorage.getItem("ui-theme-id", "theme-white"));
+             externalEditor = new DocsAPI.DocEditor('id-ole-editor-placeholder', {
+                 width       : '100%',
+                 height      : '100%',
+diff --git a/apps/common/main/lib/controller/Themes.js b/apps/common/main/lib/controller/Themes.js
+index 51c192d8..af03cacc 100644
+--- a/apps/common/main/lib/controller/Themes.js
++++ b/apps/common/main/lib/controller/Themes.js
+@@ -172,7 +172,7 @@ define([
+                 },
+             },
+             'theme-white': {
+-                text: locale.txtThemeModernLight || 'White',
++                text: locale.txtThemeLight || 'Light',
+                 type: 'light',
+                 source: 'static',
+                 icons: {
+@@ -180,7 +180,7 @@ define([
+                 }
+             },
+             'theme-night': {
+-                text: locale.txtThemeModernDark || 'Night',
++                text: locale.txtThemeDark || 'Dark',
+                 type: 'dark',
+                 source: 'static',
+                 icons: {
+@@ -537,13 +537,13 @@ define([
+             },
+ 
+             map: function () {
+-                if ( Common.Controllers.Desktop.isActive() && !Common.Controllers.Desktop.systemThemeSupported() ) {
+-                    const new_map = Object.assign({}, themes_map);
++                // the ribbon of the older themes is laid out differently: only one light and one dark theme are offered
++                const new_map = Object.assign({}, themes_map);
++                for (let id in window.uitheme.REPLACED_THEMES) delete new_map[id];
++                if ( Common.Controllers.Desktop.isActive() && !Common.Controllers.Desktop.systemThemeSupported() )
+                     delete new_map['theme-system'];
+ 
+-                    return new_map;
+-                }
+-                return themes_map
++                return new_map;
+             },
+ 
+             get: function (id) {
+diff --git a/apps/common/main/lib/util/themeinit.js b/apps/common/main/lib/util/themeinit.js
+index 1bd73ef2..58e4740e 100644
+--- a/apps/common/main/lib/util/themeinit.js
++++ b/apps/common/main/lib/util/themeinit.js
+@@ -79,6 +79,13 @@
+         }
+ 
+     // localstorage.setItem('ui-theme-id', 'theme-white');
++    // themes no longer offered, and the one that takes their place
++    window.uitheme.REPLACED_THEMES = {'theme-light': 'theme-white', 'theme-classic-light': 'theme-white', 'theme-gray': 'theme-white', 'theme-dark': 'theme-night', 'theme-contrast-dark': 'theme-night'};
++    const replaced_by = window.uitheme.REPLACED_THEMES[localstorage.getItem("ui-theme-id")];
++    if ( replaced_by ) {
++        localstorage.setItem("ui-theme-id", replaced_by);
++        localstorage.removeItem("ui-theme");
++    }
+     !window.uitheme.id && window.uitheme.set_id(localstorage.getItem("ui-theme-id"));
+     window.uitheme.iscontentdark = localstorage.getItem("content-theme") == 'dark';
+ 
+diff --git a/apps/documenteditor/main/locale/de.json b/apps/documenteditor/main/locale/de.json
+index f86a99d0..f0f93d7b 100644
+--- a/apps/documenteditor/main/locale/de.json
++++ b/apps/documenteditor/main/locale/de.json
+@@ -2771,7 +2771,7 @@
+   "DE.Views.FileMenuPanels.Settings.strShowResolvedComments": "Gelöste Kommentare anzeigen",
+   "DE.Views.FileMenuPanels.Settings.strStrict": "Formal",
+   "DE.Views.FileMenuPanels.Settings.strTabStyle": "Stil der Registerkarte",
+-  "DE.Views.FileMenuPanels.Settings.strTheme": "Thema der Benutzeroberfläche",
++  "DE.Views.FileMenuPanels.Settings.strTheme": "Design",
+   "DE.Views.FileMenuPanels.Settings.strUnit": "Maßeinheit",
+   "DE.Views.FileMenuPanels.Settings.strWestern": "Westlich",
+   "DE.Views.FileMenuPanels.Settings.strZoom": "Standard-Zoom-Wert",
+@@ -4319,7 +4319,7 @@
+   "DE.Views.ViewTab.textFill": "Füllung",
+   "DE.Views.ViewTab.textFitToPage": "Seite anpassen",
+   "DE.Views.ViewTab.textFitToWidth": "An Breite anpassen",
+-  "DE.Views.ViewTab.textInterfaceTheme": "Thema der Benutzeroberfläche",
++  "DE.Views.ViewTab.textInterfaceTheme": "Design",
+   "DE.Views.ViewTab.textLeftMenu": "Linkes Bedienfeld",
+   "DE.Views.ViewTab.textLine": "Linie",
+   "DE.Views.ViewTab.textMacros": "Makros",
+@@ -4340,7 +4340,7 @@
+   "DE.Views.ViewTab.tipFitToPage": "Seite anpassen",
+   "DE.Views.ViewTab.tipFitToWidth": "An Breite anpassen",
+   "DE.Views.ViewTab.tipHeadings": "Überschriften",
+-  "DE.Views.ViewTab.tipInterfaceTheme": "Thema der Benutzeroberfläche",
++  "DE.Views.ViewTab.tipInterfaceTheme": "Design",
+   "DE.Views.ViewTab.tipMacros": "Makros",
+   "DE.Views.ViewTab.tipMultiplePages": "Mehrere Seiten",
+   "DE.Views.ViewTab.tipPauseMacro": "Aufnahme pausieren",
+diff --git a/apps/pdfeditor/main/locale/de.json b/apps/pdfeditor/main/locale/de.json
+index 647ce86e..077b7bb8 100644
+--- a/apps/pdfeditor/main/locale/de.json
++++ b/apps/pdfeditor/main/locale/de.json
+@@ -2130,7 +2130,7 @@
+   "PDFE.Views.FileMenuPanels.Settings.strShowResolvedComments": "Gelöste Kommentare anzeigen",
+   "PDFE.Views.FileMenuPanels.Settings.strStrict": "Formal",
+   "PDFE.Views.FileMenuPanels.Settings.strTabStyle": "Stil der Registerkarte",
+-  "PDFE.Views.FileMenuPanels.Settings.strTheme": "Thema der Benutzeroberfläche",
++  "PDFE.Views.FileMenuPanels.Settings.strTheme": "Design",
+   "PDFE.Views.FileMenuPanels.Settings.strUnit": "Maßeinheit",
+   "PDFE.Views.FileMenuPanels.Settings.strZoom": "Standard-Zoom-Wert",
+   "PDFE.Views.FileMenuPanels.Settings.textAutoRecover": "AutoWiederherstellen-Informationen speichern",
+@@ -3061,7 +3061,7 @@
+   "PDFE.Views.ViewTab.textFill": "Füllung",
+   "PDFE.Views.ViewTab.textFitToPage": "Seite anpassen",
+   "PDFE.Views.ViewTab.textFitToWidth": "Breite anpassen",
+-  "PDFE.Views.ViewTab.textInterfaceTheme": "Thema der Benutzeroberfläche",
++  "PDFE.Views.ViewTab.textInterfaceTheme": "Design",
+   "PDFE.Views.ViewTab.textLeftMenu": "Linkes Bedienfeld",
+   "PDFE.Views.ViewTab.textLine": "Linie",
+   "PDFE.Views.ViewTab.textNavigation": "Navigation",
+@@ -3075,7 +3075,7 @@
+   "PDFE.Views.ViewTab.tipFitToPage": "Seite anpassen",
+   "PDFE.Views.ViewTab.tipFitToWidth": "Breite anpassen",
+   "PDFE.Views.ViewTab.tipHeadings": "Überschriften",
+-  "PDFE.Views.ViewTab.tipInterfaceTheme": "Thema der Benutzeroberfläche",
++  "PDFE.Views.ViewTab.tipInterfaceTheme": "Design",
+   "PDFE.Views.ViewTab.tipRecognize": "Text bearbeiten",
+   "PDFE.Controllers.Main.errorFileNotAssembled": "Diese Datei wurde aus einer Sicherungskopie auf dem Server geöffnet und ist nicht im Speicher abgelegt.<br>Verwenden Sie die Option \"Speichern unter ...\", um sie auf einem Laufwerk zu speichern.",
+   "PDFE.Controllers.Main.errorForcedViewMode": "Diese Datei ist im Ansichtsmodus geöffnet.<br>Die Datei ist für die Bearbeitung gesperrt oder Ihre Zugriffsrechte erlauben keine Bearbeitung.",
+diff --git a/apps/presentationeditor/main/locale/de.json b/apps/presentationeditor/main/locale/de.json
+index fdaa168c..02bcaecf 100644
+--- a/apps/presentationeditor/main/locale/de.json
++++ b/apps/presentationeditor/main/locale/de.json
+@@ -2689,7 +2689,7 @@
+   "PE.Views.FileMenuPanels.Settings.strShowOthersChanges": "Änderungen von anderen Benutzern anzeigen",
+   "PE.Views.FileMenuPanels.Settings.strStrict": "Formal",
+   "PE.Views.FileMenuPanels.Settings.strTabStyle": "Stil der Registerkarte",
+-  "PE.Views.FileMenuPanels.Settings.strTheme": "Thema der Benutzeroberfläche",
++  "PE.Views.FileMenuPanels.Settings.strTheme": "Design",
+   "PE.Views.FileMenuPanels.Settings.strUnit": "Maßeinheit",
+   "PE.Views.FileMenuPanels.Settings.strZoom": "Standard-Zoom-Wert",
+   "PE.Views.FileMenuPanels.Settings.text10Minutes": "Alle 10 Minuten",
+@@ -3557,7 +3557,7 @@
+   "PE.Views.ViewTab.textFitToWidth": "An Breite anpassen",
+   "PE.Views.ViewTab.textGridlines": "Gitternetzlinien ",
+   "PE.Views.ViewTab.textGuides": "Führungslinien",
+-  "PE.Views.ViewTab.textInterfaceTheme": "Thema der Benutzeroberfläche",
++  "PE.Views.ViewTab.textInterfaceTheme": "Design",
+   "PE.Views.ViewTab.textLeftMenu": "Linkes Bedienfeld",
+   "PE.Views.ViewTab.textLine": "Linie",
+   "PE.Views.ViewTab.textMacros": "Makros",
+@@ -3582,7 +3582,7 @@
+   "PE.Views.ViewTab.tipGridlines": "Gitternetzlinien anzeigen",
+   "PE.Views.ViewTab.tipGuides": "Führungslinien anzeigen",
+   "PE.Views.ViewTab.tipHandTool": "Hand-Tool",
+-  "PE.Views.ViewTab.tipInterfaceTheme": "Thema der Benutzeroberfläche",
++  "PE.Views.ViewTab.tipInterfaceTheme": "Design",
+   "PE.Views.ViewTab.tipMacros": "Makros",
+   "PE.Views.ViewTab.tipNormal": "Normal",
+   "PE.Views.ViewTab.tipPauseMacro": "Aufnahme pausieren",
+diff --git a/apps/spreadsheeteditor/main/locale/de.json b/apps/spreadsheeteditor/main/locale/de.json
+index e82e0d5e..e62e8046 100644
+--- a/apps/spreadsheeteditor/main/locale/de.json
++++ b/apps/spreadsheeteditor/main/locale/de.json
+@@ -3331,7 +3331,7 @@
+   "SSE.Views.FileMenuPanels.MainSettingsGeneral.strSmoothScroll": "Beim Scrollen am Raster ausgerichtet",
+   "SSE.Views.FileMenuPanels.MainSettingsGeneral.strStrict": "Formal",
+   "SSE.Views.FileMenuPanels.MainSettingsGeneral.strTabStyle": "Stil der Registerkarte",
+-  "SSE.Views.FileMenuPanels.MainSettingsGeneral.strTheme": "Thema der Benutzeroberfläche",
++  "SSE.Views.FileMenuPanels.MainSettingsGeneral.strTheme": "Design",
+   "SSE.Views.FileMenuPanels.MainSettingsGeneral.strThousandsSeparator": "Tausendertrennzeichen",
+   "SSE.Views.FileMenuPanels.MainSettingsGeneral.strUnit": "Maßeinheit   ",
+   "SSE.Views.FileMenuPanels.MainSettingsGeneral.strUseSeparatorsBasedOnRegionalSettings": "Trennzeichen basierend auf regionalen Einstellungen verwenden",
+@@ -5221,7 +5221,7 @@
+   "SSE.Views.ViewTab.textFreezeRow": "Oberste Zeile einfrieren",
+   "SSE.Views.ViewTab.textGridlines": "Gitternetzlinien ",
+   "SSE.Views.ViewTab.textHeadings": "Überschriften",
+-  "SSE.Views.ViewTab.textInterfaceTheme": "Thema der Benutzeroberfläche",
++  "SSE.Views.ViewTab.textInterfaceTheme": "Design",
+   "SSE.Views.ViewTab.textLeftMenu": "Linkes Bedienfeld",
+   "SSE.Views.ViewTab.textLine": "Linie",
+   "SSE.Views.ViewTab.textMacros": "Makros",
+@@ -5239,7 +5239,7 @@
+   "SSE.Views.ViewTab.tipClose": "Tabellenansicht schließen",
+   "SSE.Views.ViewTab.tipCreate": "Tabellenansicht erstellen",
+   "SSE.Views.ViewTab.tipFreeze": "Fensterausschnitt fixieren",
+-  "SSE.Views.ViewTab.tipInterfaceTheme": "Thema der Benutzeroberfläche",
++  "SSE.Views.ViewTab.tipInterfaceTheme": "Design",
+   "SSE.Views.ViewTab.tipMacros": "Makros",
+   "SSE.Views.ViewTab.tipPauseMacro": "Aufnahme pausieren",
+   "SSE.Views.ViewTab.tipRecMacro": "Makro aufzeichnen",
+diff --git a/apps/visioeditor/main/locale/de.json b/apps/visioeditor/main/locale/de.json
+index e02661cf..28caf283 100644
+--- a/apps/visioeditor/main/locale/de.json
++++ b/apps/visioeditor/main/locale/de.json
+@@ -390,7 +390,7 @@
+   "VE.Views.FileMenuPanels.Settings.strFontRender": "Schriftglättung",
+   "VE.Views.FileMenuPanels.Settings.strKeyboardShortcuts": "Tastenkombinationen",
+   "VE.Views.FileMenuPanels.Settings.strTabStyle": "Stil der Registerkarte",
+-  "VE.Views.FileMenuPanels.Settings.strTheme": "Thema der Benutzeroberfläche",
++  "VE.Views.FileMenuPanels.Settings.strTheme": "Design",
+   "VE.Views.FileMenuPanels.Settings.strZoom": "Standard-Zoom-Wert",
+   "VE.Views.FileMenuPanels.Settings.textDisabled": "Deaktiviert",
+   "VE.Views.FileMenuPanels.Settings.textFill": "Füllung",
+@@ -468,7 +468,7 @@
+   "VE.Views.ViewTab.textFill": "Füllung",
+   "VE.Views.ViewTab.textFitPage": "Seite anpassen",
+   "VE.Views.ViewTab.textFitWidth": "Breite anpassen",
+-  "VE.Views.ViewTab.textInterfaceTheme": "Thema der Benutzeroberfläche",
++  "VE.Views.ViewTab.textInterfaceTheme": "Design",
+   "VE.Views.ViewTab.textLeftMenu": "Linkes Bedienfeld",
+   "VE.Views.ViewTab.textLine": "Linie",
+   "VE.Views.ViewTab.textRightMenu": "Rechtes Bedienungsfeld ",
+@@ -477,7 +477,7 @@
+   "VE.Views.ViewTab.textZoom": "Zoom",
+   "VE.Views.ViewTab.tipFitPage": "Seite anpassen",
+   "VE.Views.ViewTab.tipFitWidth": "Breite anpassen",
+-  "VE.Views.ViewTab.tipInterfaceTheme": "Thema der Benutzeroberfläche",
++  "VE.Views.ViewTab.tipInterfaceTheme": "Design",
+   "VE.Controllers.Main.errorFileNotAssembled": "Diese Datei wurde aus einer Sicherungskopie auf dem Server geöffnet und ist nicht im Speicher abgelegt.<br>Verwenden Sie die Option \"Speichern unter...\", um sie auf einem Laufwerk zu speichern.",
+   "VE.Controllers.Main.errorForcedViewMode": "Diese Datei ist im Ansichtsmodus geöffnet.<br>Die Datei ist für die Bearbeitung gesperrt oder Ihre Zugriffsrechte erlauben keine Bearbeitung.",
+   "VE.Views.DocumentHolder.txtCannotOpenLink": "Der Linkverweis existiert nicht. Bitte korrigieren Sie das Link oder löschen Sie es. "
