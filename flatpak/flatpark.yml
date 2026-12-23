@@ -10,7 +10,6 @@ build:
   arches: [x86_64]
 catalog:
   category: Office
-  # the developer submits it: needs a row in docs/reference/upstream-approvals.md of FlatPark
   upstream_approved: true
   tags:
     - WordProcessor
