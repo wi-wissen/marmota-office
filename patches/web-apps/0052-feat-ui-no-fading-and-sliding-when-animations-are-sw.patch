@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 09:11:20 +0000
+Subject: [PATCH] feat(ui): no fading and sliding when animations are switched
+ off in the system
+
+---
+ apps/common/main/lib/elixir-local/Controller.js | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/apps/common/main/lib/elixir-local/Controller.js b/apps/common/main/lib/elixir-local/Controller.js
+index efed552f..a0f2575d 100644
+--- a/apps/common/main/lib/elixir-local/Controller.js
++++ b/apps/common/main/lib/elixir-local/Controller.js
+@@ -34,8 +34,16 @@
+   window.EventSource=function(){throw blocked();};
+   if(window.navigator.sendBeacon)window.navigator.sendBeacon=function(){return false;};
+  }
++ // animations switched off in the system: also for those that jQuery runs
++ function followReducedMotion(){
++  var query=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)'),fx=window.jQuery&&window.jQuery.fx;
++  if(!query||!fx)return;
++  fx.off=query.matches;
++  query.addEventListener('change',function(){fx.off=query.matches;});
++ }
+  function prepare(api,main,capabilities){
+   guardNetwork();
++  followReducedMotion();
+   api.eoLocalMode=true;
+   api.eoLocalSaveAs=capabilities&&capabilities.saveAs;
+   var mailMerge=!!(capabilities&&capabilities.mailMerge);

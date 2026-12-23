@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 09:11:21 +0000
+Subject: [PATCH] feat(ui): no fading and sliding when animations are switched
+ off in the system
+
+---
+ .../assets/less/overrides/interact.less            | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
+index c444e39..d5dbef3 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
+@@ -220,3 +220,17 @@
+     from { opacity: 0.35; transform: translateY(-2px); }
+     to   { opacity: 1; transform: none; }
+ }
++
++// --------------------------------------------------------------------------
++// Animations switched off in the system: nothing fades or slides in. The end
++// of a transition is still reported, as the ribbon waits for it; the turning
++// signs for work in progress stay, and so do the animations of slides.
++// --------------------------------------------------------------------------
++@media (prefers-reduced-motion: reduce) {
++    *, *::before, *::after {
++        transition-duration: 0.01ms !important;
++    }
++    .hint-div, #toolbar .box-panels > .panel.active {
++        animation: none !important;
++    }
++}
