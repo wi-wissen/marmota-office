@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 13:23:54 +0000
+Subject: [PATCH] fix(fonts): the first letters typed into an empty
+ presentation are no longer lost
+
+---
+ desktop/renderer.js | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index f9a439d..1fc6362 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -99,6 +99,21 @@ async function chooseMailMergeRecipients(){
+ const openPerformance=(stage,durationMs,outcome='ok')=>{perfSend('sdkjs',stage,durationMs,{outcome});void eoDesktop.openPerformance({stage,durationMs,outcome}).catch(()=>{});};
+ async function recent(){if(!$('home').hidden)await refreshHome();}
+ 
++// A character from a range that was not in use yet makes the engine load all fonts it has noted, and it drops
++// every key until they are there. Get the usual letters and signs over with before the first key, and forget
++// fonts that were only noted while measuring (a large Korean one) and not loaded with the document.
++function readyToType(win){
++ const picker=win.AscFonts?.FontPickerByCharacter,loader=win.AscCommon?.g_font_loader;
++ if(!picker?.FontsByRange||!picker.UsedRanges||!loader?.LoadFonts)return;
++ const missing=()=>Object.keys(picker.FontsByRange).filter(name=>loader.CheckFontsNeedLoading([new win.AscFonts.CFont(name)])!==false);
++ for(const name of missing()){
++  delete picker.FontsByRange[name];picker.FontsByRangeCount--;
++  for(let i=picker.UsedRanges.length;i--;)if(picker.UsedRanges[i].Name===name)picker.UsedRanges.splice(i,1);
++  if(picker.LastRange?.Name===name)picker.LastRange=null;
++ }
++ picker.getFontsByString(' Aaäéœș–—‘’“”„…•‹›«»€°×→');
++ const names=missing();if(names.length)loader.LoadFonts(names,()=>{});
++}
+ async function installFonts(win,waitForIndex=false,isCurrent=()=>true,api) {
+   // A renderer owns one document view; keep startup state attached to that exact engine.
+   const pendingByView=installFonts.pendingByView ||= new WeakMap();
+@@ -414,7 +429,7 @@ async function open(selected) {
+         frame.AscCommon.History.ForceSave=true;main.api.SetDocumentModified(true);
+         }
+         await updateDirty();backstage=await EODesktopBackstage(frame,main,info,desktopAction);
+-        compactChrome=EOCompactChrome.create({win:frame,main,bridge:eoDesktop,isBusy:()=>opening||operationBusy||choosingSaveAs||closeCheck});compactChrome.configure(compactMode);await applyQuickAccess(true);
++        compactChrome=EOCompactChrome.create({win:frame,main,bridge:eoDesktop,isBusy:()=>opening||operationBusy||choosingSaveAs||closeCheck});compactChrome.configure(compactMode);await applyQuickAccess(true);try{readyToType(frame);}catch(error){console.warn('Fonts for typing',error);}
+         frame.requestAnimationFrame(()=>frame.requestAnimationFrame(()=>openPerformance('first-paint',performance.now()-timings.contentReady)));
+         // Report readiness only after the native file actions have been installed.
+         openPerformance('document-ready',performance.now()-timings.selected);

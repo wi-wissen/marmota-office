@@ -1,0 +1,60 @@
+# Looks once a day for a new ElixirOffice and for security fixes of Electron. If there is one, it pushes a branch
+# with the new versions, builds and starts it, and opens an issue with the result. Nothing is published. See UPDATING.md.
+name: Look for updates
+on:
+  schedule: [{ cron: '23 3 * * *' }]
+  workflow_dispatch:
+    inputs:
+      electron: { description: 'Try this version of Electron, for example 44.13.3', required: false }
+permissions: {}
+concurrency: { group: updates }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    outputs:
+      branch: ${{ steps.push.outputs.branch }}
+      title: ${{ steps.find.outputs.title }}
+      text: ${{ steps.find.outputs.text }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: find
+        run: python3 scripts/updates.py ${ELECTRON:+--electron "$ELECTRON"} | tee -a "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: '${{ github.token }}', ELECTRON: '${{ inputs.electron }}' }
+      - id: push
+        if: steps.find.outputs.branch != ''
+        run: |
+          if git ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null; then echo "$BRANCH is already there"; exit 0; fi
+          git switch -c "$BRANCH"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -am "$TITLE"
+          git push origin "$BRANCH"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+        env: { BRANCH: '${{ steps.find.outputs.branch }}', TITLE: '${{ steps.find.outputs.title }}' }
+  build:
+    needs: look
+    if: needs.look.outputs.branch != ''
+    permissions: { contents: read }
+    uses: ./.github/workflows/build.yml
+    with: { ref: '${{ needs.look.outputs.branch }}' }
+  report:
+    needs: [look, build]
+    if: ${{ !cancelled() && needs.look.outputs.branch != '' }}
+    runs-on: ubuntu-latest
+    permissions: { issues: write }
+    steps:
+      - run: |
+          case "$RESULT" in
+            success) state='**Builds and starts.** The app opens, edits and saves a document, a spreadsheet and a presentation. Try it, then publish.' ;;
+            *) state='**Needs work:** it does not build or does not start. Most likely a patch no longer applies.' ;;
+          esac
+          printf '%s\n\n%s\n\nBranch `%s`, [build and test](%s). What to do: [UPDATING.md](%s/blob/main/UPDATING.md)\n' "$TEXT" "$state" "$BRANCH" "$RUN" "$REPO" > body.md
+          gh label create update --repo "$GITHUB_REPOSITORY" --color 0e8a16 --description 'New version of ElixirOffice or Electron' --force
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label update --body-file body.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.build.result }}
+          BRANCH: ${{ needs.look.outputs.branch }}
+          TITLE: ${{ needs.look.outputs.title }}
+          TEXT: ${{ needs.look.outputs.text }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

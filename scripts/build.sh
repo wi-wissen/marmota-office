@@ -41,6 +41,15 @@ intos() { # the fonts for documents set in Aptos, see fonts.py
   fi
 }
 
+electron() { # a newer Electron than the one of ElixirOffice, if upstream.json names one (see updates.py)
+  local new old; new="$(node -e 'console.log(require(process.argv[1]).electron?.version??"")' "$ROOT/upstream.json")"
+  [ -n "$new" ] || return 0
+  old="$(node -p 'require(process.argv[1]).devDependencies.electron' "$WORK/app/package.json")"
+  echo "== Electron $new instead of $old"
+  (cd "$WORK/app" && sed -i "s/${old//./\\.}/$new/" package.json update-policy.cjs update-production-qualification.cjs &&
+    npm install --package-lock-only --no-audit --no-fund --silent)
+}
+
 prepare() {
   mkdir -p "$WORK"
   echo "== sources"
@@ -71,6 +80,7 @@ prepare() {
   rm -rf "$WORK/app" && mkdir "$WORK/app"
   cp -R "$WORK/product/desktop/." "$WORK/app/"
   rm -rf "$WORK/app/node_modules" "$WORK/app/dist"
+  electron
   cp -R "$official/assets" "$WORK/app/assets"
   python3 "$ROOT/scripts/fonts.py" "$WORK/app/assets" "$WORK/intos"
   python3 "$ROOT/scripts/words.py" "$WORK/app/assets" "$ROOT/words"

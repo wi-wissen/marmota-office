@@ -4,7 +4,9 @@ on:
     branches: [main]
     paths-ignore: ['**.md', 'site/**']
   workflow_dispatch:
-  workflow_call: # release.yml
+  workflow_call: # release.yml, updates.yml
+    inputs:
+      ref: { type: string, default: '' }
 permissions:
   contents: read
 concurrency:
@@ -15,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { ref: '${{ inputs.ref }}' }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22 }
       - run: scripts/build.sh prepare
@@ -33,6 +36,7 @@ jobs:
       run: { shell: bash }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { ref: '${{ inputs.ref }}' }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22 }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -57,3 +61,21 @@ jobs:
           path: work/app/dist/*.zip
           retention-days: 30
           compression-level: 0
+  start: # opens, edits and saves a file of each kind
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { ref: '${{ inputs.ref }}' }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: Marmota-Office-linux, path: files }
+      - run: |
+          mkdir app && tar -xzf files/*.tar.gz -C app --strip-components=1
+          npm install --no-save --no-audit --no-fund playwright-core@1.56.1
+          sudo apt-get install -y -q xvfb >/dev/null
+          xvfb-run -a -s '-screen 0 1500x900x24' node scripts/check-app.mjs app/marmota-office pictures
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: start-check-pictures, path: pictures, retention-days: 14 }
