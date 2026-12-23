@@ -4,16 +4,18 @@
   "name": "Deutsch",
   "title": "Marmota Office, ein freies Office, das dir vertraut ist",
   "lead": "Ein freies Office, das dir vertraut ist: Texte, Tabellen und Präsentationen.",
-  "description": "Ein freies Office, das dir vertraut ist: Texte, Tabellen und Präsentationen. Quelloffen, für Linux und Windows 11, in Entwicklung.",
+  "description": "Ein freies Office, das dir vertraut ist: Texte, Tabellen und Präsentationen. Quelloffen, für Linux und Windows, in Entwicklung.",
   "ogAlt": "Das Murmeltier von Marmota Office neben einem Fenster mit einem Text über Murmeltiere",
   "languages": "Sprache",
   "pending": {
     "button": "Downloads auf GitHub",
-    "note": "Noch gibt es keine fertige Ausgabe. Die erste Version ist in Vorbereitung: <br>für Linux als Flatpak über <a href=\"https://flatpark.org\">Flatpark</a>, für Windows 11 als Installer."
+    "note": "Noch gibt es keine fertige Ausgabe. Die erste Version ist in Vorbereitung: <br>für Linux als Flatpak über <a href=\"https://flatpark.org\">Flatpark</a>, für Windows als Installer."
   },
   "released": {
-    "button": "Version {release} herunterladen",
-    "note": "Für Linux und Windows 11. Das Flatpak für Linux gibt es bei <a href=\"https://flatpark.org/apps/net.wi7.MarmotaOffice\">FlatPark</a>."
+    "windows": "Für Windows",
+    "download": "Herunterladen",
+    "linux": "Für Linux bei",
+    "all": "Alle Downloads auf GitHub"
   },
   "choose": "Programm auswählen",
   "enlarge": "In voller Größe öffnen",

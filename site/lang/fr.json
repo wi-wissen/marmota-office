@@ -4,16 +4,18 @@
   "name": "Français",
   "title": "Marmota Office, une suite bureautique libre et familière",
   "lead": "Une suite bureautique libre et familière : documents, classeurs et présentations.",
-  "description": "Une suite bureautique libre et familière : documents, classeurs et présentations. Pour Linux et Windows 11, en cours de développement.",
+  "description": "Une suite bureautique libre et familière : documents, classeurs et présentations. Pour Linux et Windows, en cours de développement.",
   "ogAlt": "La marmotte de Marmota Office à côté d’une fenêtre avec un document sur les marmottes",
   "languages": "Langue",
   "pending": {
     "button": "Téléchargements sur GitHub",
-    "note": "Il n’y a pas encore de version publiée. La première est en préparation : <br>pour Linux en Flatpak via <a href=\"https://flatpark.org\">Flatpark</a>, pour Windows 11 avec un programme d’installation."
+    "note": "Il n’y a pas encore de version publiée. La première est en préparation : <br>pour Linux en Flatpak via <a href=\"https://flatpark.org\">Flatpark</a>, pour Windows avec un programme d’installation."
   },
   "released": {
-    "button": "Télécharger la version {release}",
-    "note": "Pour Linux et Windows 11. Le Flatpak pour Linux est disponible sur <a href=\"https://flatpark.org/apps/net.wi7.MarmotaOffice\">FlatPark</a>."
+    "windows": "Pour Windows",
+    "download": "Télécharger",
+    "linux": "Pour Linux sur",
+    "all": "Tous les téléchargements sur GitHub"
   },
   "choose": "Choisir un programme",
   "enlarge": "Ouvrir en taille réelle",

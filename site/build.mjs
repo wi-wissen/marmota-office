@@ -36,9 +36,17 @@ const shot = (code, t, { image, alt, caption }, first) => {
   return `<figure><a href="${file}-2080.webp" title="${t.enlarge}"><img src="${file}-1040.webp" srcset="${file}-1040.webp 1040w, ${file}-2080.webp 2080w" sizes="(max-width: 1080px) 96vw, 1040px" width="2080" height="1299" alt="${alt}"${first ? '' : ' loading="lazy"'}></a>${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
 };
 
+const arrow = `<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>`;
+// The sign of FlatPark from its badge (https://flatpark.org/badges/get-it-on-flatpark.svg)
+const flatpark = `<svg width="32" height="32" viewBox="6 6 52 52" aria-hidden="true"><rect x="6" y="6" width="52" height="52" rx="14" fill="#2f80e0"/><path d="M32 15 46.7 23.5V40.5L32 49 17.3 40.5V23.5Z" fill="#fff"/><rect x="25.5" y="25.5" width="13" height="13" rx="3" fill="#2f7fe0"/></svg>`;
+const released = t => `<div class="get">
+<a class="button" href="${repository}/releases/download/v${release}/Marmota-Office-${release}-Setup.exe">${arrow}<span><small>${t.windows}</small> ${t.download}</span></a>
+<a class="button" href="https://flatpark.org/apps/net.wi7.MarmotaOffice">${flatpark}<span><small>${t.linux}</small> FlatPark</span></a>
+</div>
+<p class="note">Version ${release}. <a href="${repository}/releases/tag/v${release}">${t.all}</a></p>`;
+
 const page = code => {
   const t = texts[code], url = origin + t.path, image = `${origin}/assets/og-${code}.png`;
-  const download = release ? t.released : t.pending;
   return `<!DOCTYPE html>
 <html lang="${code}">
 <head>
@@ -72,8 +80,8 @@ ${codes.filter(c => c !== code).map(c => `<meta property="og:locale:alternate" c
 <img src="/assets/icons/suite.svg" alt="" width="104" height="104">
 <h1>Marmota Office</h1>
 <p class="lead">${t.lead}</p>
-<a class="button" href="${repository}/releases${release ? `/tag/v${release}` : ''}">${download.button.replace('{release}', release)}</a>
-<p class="note">${download.note}</p>
+${release ? released(t.released) : `<a class="button" href="${repository}/releases">${t.pending.button}</a>
+<p class="note">${t.pending.note}</p>`}
 </header>
 <main>
 <div class="apps">

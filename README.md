@@ -2,11 +2,13 @@
 
 # Marmota Office
 
-A free office suite that feels familiar: documents, spreadsheets and presentations. For Linux and Windows 11.
+A free office suite that feels familiar: documents, spreadsheets and presentations. For Linux and Windows.
 
 Marmota Office is a small fork of [ElixirOffice](https://github.com/leag1234/elixiroffice). Read there what the suite can do, which formats it opens and how its parts fit together. This page only covers what we do differently.
 
-**Status:** early, but usable. Get the current version from the [releases](https://github.com/wi-wissen/marmota-office/releases/latest); the Flatpak for Linux is on [FlatPark](https://flatpark.org/apps/net.wi7.MarmotaOffice).
+**Status:** early, but usable. Get the current version from the [releases](https://github.com/wi-wissen/marmota-office/releases/latest); the Flatpak for Linux is on FlatPark.
+
+[![Get it on FlatPark](https://flatpark.org/badges/get-it-on-flatpark.svg)](https://flatpark.org/apps/net.wi7.MarmotaOffice)
 
 ## What is different here
 

@@ -4,16 +4,18 @@
   "name": "English",
   "title": "Marmota Office, a free office suite that feels familiar",
   "lead": "A free office suite that feels familiar: documents, spreadsheets and presentations.",
-  "description": "A free office suite that feels familiar: documents, spreadsheets and presentations. Open source, for Linux and Windows 11, in development.",
+  "description": "A free office suite that feels familiar: documents, spreadsheets and presentations. Open source, for Linux and Windows, in development.",
   "ogAlt": "The marmot of Marmota Office next to a window with a document about marmots",
   "languages": "Language",
   "pending": {
     "button": "Downloads on GitHub",
-    "note": "There is no release yet. The first version is in preparation: <br>for Linux as a Flatpak from <a href=\"https://flatpark.org\">Flatpark</a>, for Windows 11 as an installer."
+    "note": "There is no release yet. The first version is in preparation: <br>for Linux as a Flatpak from <a href=\"https://flatpark.org\">Flatpark</a>, for Windows as an installer."
   },
   "released": {
-    "button": "Download version {release}",
-    "note": "For Linux and Windows 11. The Flatpak for Linux is on <a href=\"https://flatpark.org/apps/net.wi7.MarmotaOffice\">FlatPark</a>."
+    "windows": "For Windows",
+    "download": "Download",
+    "linux": "For Linux on",
+    "all": "All downloads on GitHub"
   },
   "choose": "Choose a program",
   "enlarge": "Open full size",

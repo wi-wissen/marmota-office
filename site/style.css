@@ -29,6 +29,10 @@ h1 { font-size: clamp(36px, 5vw, 52px); line-height: 1.05; font-weight: 650; let
 .lead { margin: 14px auto 26px; font-size: 20px; max-width: 30em; text-wrap: balance }
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 8px 26px; background: var(--button); color: var(--button-text); border-radius: 10px; font-weight: 650; text-decoration: none }
 .button:hover { background: var(--button-hover) }
+.get { display: flex; justify-content: center; gap: 14px }
+.get .button { gap: 12px; min-height: 56px; box-sizing: border-box; justify-content: flex-start; padding: 8px 24px 8px 20px; text-align: left; line-height: 1.25 }
+.get small { display: block; font-size: 13px; font-weight: 500; opacity: .75 }
+@media (max-width: 480px) { .get { display: grid } .get .button { min-width: 220px } }
 .note { font-size: 15px; color: var(--quiet); margin: 16px auto 0; text-wrap: balance }
 
 .apps { background: var(--blue-area); padding: 0 20px 48px; transition: background .25s }
