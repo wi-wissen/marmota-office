@@ -13,7 +13,7 @@
   },
   "released": {
     "button": "Download version {release}",
-    "note": "For Linux and Windows 11. The Flatpak for Linux will follow soon on <a href=\"https://flatpark.org\">Flatpark</a>."
+    "note": "For Linux and Windows 11. The Flatpak for Linux is on <a href=\"https://flatpark.org/apps/net.wi7.MarmotaOffice\">FlatPark</a>."
   },
   "choose": "Choose a program",
   "enlarge": "Open full size",

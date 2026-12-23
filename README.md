@@ -6,7 +6,7 @@ A free office suite that feels familiar: documents, spreadsheets and presentatio
 
 Marmota Office is a small fork of [ElixirOffice](https://github.com/leag1234/elixiroffice). Read there what the suite can do, which formats it opens and how its parts fit together. This page only covers what we do differently.
 
-**Status:** early, but usable. Get the current version from the [releases](https://github.com/wi-wissen/marmota-office/releases/latest); a Flatpak from [FlatPark](https://flatpark.org) is on its way.
+**Status:** early, but usable. Get the current version from the [releases](https://github.com/wi-wissen/marmota-office/releases/latest); the Flatpak for Linux is on [FlatPark](https://flatpark.org/apps/net.wi7.MarmotaOffice).
 
 ## What is different here
 
