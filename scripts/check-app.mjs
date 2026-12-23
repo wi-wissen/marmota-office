@@ -38,6 +38,17 @@ async function check(kind, port) {
     await wait(2500);
     const themes = await frame.evaluate(() => Object.keys(Common.UI.Themes.map()).join());
     if (themes !== 'theme-system,theme-white,theme-night') throw Error(`Themes: ${themes}`);
+    // Animations switched off in the system: the editor must still measure the new size right after a change.
+    await frame.page().emulateMedia({ reducedMotion: 'reduce' });
+    await wait(300);
+    const stale = await frame.evaluate(() => {
+      const box = document.querySelector('#editor-container') ?? document.querySelector('#editor_sdk'), before = box.style.width;
+      box.style.width = '700px';
+      const width = box.offsetWidth;
+      box.style.width = before;
+      return width !== 700 && width;
+    });
+    if (stale) throw Error(`With animations switched off, a change of the size comes late (${stale} instead of 700)`);
     const page = frame.page(), area = await frame.locator('#editor_sdk').boundingBox();
     const spot = { docx: [.5, .3], xlsx: [.3, .4], pptx: [.55, .35] }[kind];
     await page.mouse.click(area.x + area.width * spot[0], area.y + area.height * spot[1]);

@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 17:05:10 +0000
+Subject: [PATCH] fix(ui): the area around the page has the colour of the
+ window, light and dark
+
+---
+ .../theme/elixiroffice/assets/less/overrides/office.less      | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less
+index f135072..332bbf6 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/office.less
+@@ -32,7 +32,7 @@
+ 
+ // Neutral chrome (light)
+ @elixir-chrome:         #f3f3f3;
+-@elixir-canvas:         #ebebeb;
++@elixir-canvas:         @elixir-chrome; // one surface with the window, as in Office
+ @elixir-hover:          #ebebeb;
+ @elixir-pressed:        #e0e0e0;
+ @elixir-checked:        #e0e0e0;
+@@ -145,7 +145,7 @@
+ // (the page turns dark only with View > Dark document).
+ @elixir-dk-chrome:   #1f1f1f;
+ @elixir-dk-surface:  #292929;
+-@elixir-dk-canvas:   #1a1a1a;
++@elixir-dk-canvas:   @elixir-dk-chrome;
+ @elixir-dk-hover:    #383838;
+ @elixir-dk-pressed:  #454545;
+ @elixir-dk-divider:  #3d3d3d;

@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 17:19:31 +0000
+Subject: [PATCH] fix(window): the lower corners are round like the upper ones
+ on Linux
+
+---
+ desktop/tabs-host.cjs | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/desktop/tabs-host.cjs b/desktop/tabs-host.cjs
+index 4fc33a5..5744918 100644
+--- a/desktop/tabs-host.cjs
++++ b/desktop/tabs-host.cjs
+@@ -68,7 +68,13 @@ function createTabHost({BrowserWindow,WebContentsView,ipcMain,registry,session,r
+    try{owner.window.setTitleBarOverlay({height:top});overlayHeights.set(owner.window,top);}
+    catch{void recoverNative(owner).catch(()=>reportFrameFailure(owner));}
+   }
+-  for(const document of registry.documents(owner.id))document.view.setBounds({x:0,y:top,width,height:Math.max(1,height-top)});
++  // Electron rounds the corners of a window without a system frame on Linux, always by 8 px, but only of the page below:
++  // the documents lie on top of it and need the same corners. None when the window fills the screen.
++  const corners=platform==='linux'&&owner.frame?.effectiveFrame==='compact'&&!owner.window.isMaximized?.()&&!owner.window.isFullScreen?.()?8:0;
++  for(const document of registry.documents(owner.id)){
++   document.view.setBounds({x:0,y:top,width,height:Math.max(1,height-top)});
++   if(document.view.corners!==corners){document.view.setBorderRadius?.(corners);document.view.corners=corners;}
++  }
+  }
+  function live(owner){return registry.windows().includes(owner)&&!owner.window.isDestroyed();}
+  function idle(owner){return live(owner)&&!owner.closeAllPending&&registry.documents(owner.id).every(document=>!document.closing&&!document.state.busy&&!document.state.moving&&!document.state.closePending&&!['opening','loaded'].includes(document.status));}

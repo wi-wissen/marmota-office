@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 17:15:28 +0000
+Subject: [PATCH] fix(ui): with animations switched off, the page area follows
+ the size of the window again
+
+---
+ .../elixiroffice/assets/less/overrides/interact.less  | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less b/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
+index d5dbef3..0f0cff9 100644
+--- a/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
++++ b/branding/web-apps/theme/elixiroffice/assets/less/overrides/interact.less
+@@ -222,12 +222,17 @@
+ }
+ 
+ // --------------------------------------------------------------------------
+-// Animations switched off in the system: nothing fades or slides in. The end
+-// of a transition is still reported, as the ribbon waits for it; the turning
+-// signs for work in progress stay, and so do the animations of slides.
++// Animations switched off in the system: nothing fades or slides in. The
++// turning signs for work in progress stay, and so do the animations of slides.
++// No duration at all: with a tiny one every change of a size becomes a
++// transition, and the editor measures the size from before the change. The
++// ribbon alone keeps a tiny one, as it waits for the end of its transition.
+ // --------------------------------------------------------------------------
+ @media (prefers-reduced-motion: reduce) {
+     *, *::before, *::after {
++        transition-duration: 0s !important;
++    }
++    .toolbar.folded {
+         transition-duration: 0.01ms !important;
+     }
+     .hint-div, #toolbar .box-panels > .panel.active {
