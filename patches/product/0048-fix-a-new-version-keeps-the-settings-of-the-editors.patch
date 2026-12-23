@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 08:22:11 +0000
+Subject: [PATCH] fix: a new version keeps the settings of the editors
+
+---
+ desktop/editor-settings.cjs            | 27 ++++++++++++++++++++++++++
+ desktop/main.cjs                       |  1 +
+ desktop/safety-log.cjs                 |  2 +-
+ tests/desktop/editor-settings.test.cjs | 21 ++++++++++++++++++++
+ 4 files changed, 50 insertions(+), 1 deletion(-)
+ create mode 100644 desktop/editor-settings.cjs
+ create mode 100644 tests/desktop/editor-settings.test.cjs
+
+diff --git a/desktop/editor-settings.cjs b/desktop/editor-settings.cjs
+new file mode 100644
+index 0000000..531dcf1
+--- /dev/null
++++ b/desktop/editor-settings.cjs
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: AGPL-3.0-only */
++'use strict';
++// Every version keeps its web data in a partition of its own, so that no old code is served from a cache. The settings
++// of the editors (theme, ribbon, views) live there too: a new version takes them over from the one used last.
++const fs=require('node:fs/promises');
++const path=require('node:path');
++
++async function carryOver(userData,prefix,identity){
++ const root=path.join(userData,'Partitions'),own=prefix+identity,target=path.join(root,own,'Local Storage');
++ if(await fs.stat(target).catch(()=>null))return false;
++ const found=[];
++ for(const name of await fs.readdir(root).catch(()=>[])){
++  if(!name.startsWith(prefix)||name===own)continue;
++  const source=path.join(root,name,'Local Storage'),files=await fs.readdir(path.join(source,'leveldb')).catch(()=>[]);
++  const times=await Promise.all(files.map(file=>fs.stat(path.join(source,'leveldb',file)).then(stat=>stat.mtimeMs,()=>0)));
++  if(files.includes('CURRENT'))found.push({source,time:Math.max(...times)});
++ }
++ if(!found.length)return false;
++ const latest=found.sort((a,b)=>b.time-a.time)[0].source,copy=target+'.new';
++ await fs.rm(copy,{recursive:true,force:true});
++ await fs.mkdir(path.dirname(target),{recursive:true});
++ // LOCK belongs to the program that has it open
++ await fs.cp(latest,copy,{recursive:true,filter:file=>path.basename(file)!=='LOCK'});
++ await fs.rename(copy,target);
++ return true;
++}
++module.exports={carryOver};
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 1707c6b..d17b4b8 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -1004,6 +1004,7 @@ async function start() {
+   fonts.configure({cacheDir:path.join(app.getPath('userData'),'font-index'),bundled:assets,bundleIdentity:assetIdentity});
+   // Known fonts are ready again before the first document is laid out, which so appears with them at once.
+   if(!captureOptions&&settings.fontConsent===true)discoverFontsInBackground();
++  if(!captureOptions)await require('./editor-settings.cjs').carryOver(app.getPath('userData'),'elixiroffice-desktop-',assetIdentity).catch(()=>safety.log('settings-carry-over-failure'));
+   const ses=session.fromPartition((captureOptions?'elixiroffice-capture-':'persist:elixiroffice-desktop-')+assetIdentity);
+   ses.protocol.handle(resources.SCHEME,await resources.createHandler(assets,__dirname,resources.createFileFetch({net,session,capture:!!captureOptions,identity:assetIdentity}),mediaFiles));
+   require('./online-video.cjs').guard(ses,resources.ORIGIN);
+diff --git a/desktop/safety-log.cjs b/desktop/safety-log.cjs
+index a9b2cf9..185eaf9 100644
+--- a/desktop/safety-log.cjs
++++ b/desktop/safety-log.cjs
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 'use strict';
+ const fs=require('node:fs/promises'),path=require('node:path'),flags=require('node:fs').constants;
+-const reasons=new Set(['update-install-acknowledged','update-lease-release-failure','update-refused-not-packaged','update-refused-unsupported-platform','update-refused-unsupported-arch','update-refused-appimage-env-missing','update-refused-appimage-path-mismatch','update-refused-appimage-not-writable','update-refused-appimage-parent-not-owned','update-refused-nsis-not-registered','update-refused-nsis-folder-mismatch','update-refused-folder-not-writable','update-refused-policy-disabled','update-refused-candidate','update-refused-cache-lock','update-refused-cache-begin','update-refused-download','update-refused-verify','update-refused-library','update-refused-handoff','update-refused-spawn','update-refused-unknown','tab-notification-failure','jump-list-failure','window-close-failure','tab-action-failure','warm-editor-failure','print-cleanup-failure','EOPRINT_READY_FALLBACK','EOPRINT_OFFSCREEN_RETRY','EOPRINT_RENDERER','EOPRINT_VIEWER','EOPRINT_READY_TIMEOUT','EOPRINT_CALLBACK_TIMEOUT','EOPRINT_CLEANUP','EOPRINT_CACHE','EOPRINT_INPUT','EOPRINT_JOB','EOPRINT_FAILED','console-error','console-warn','recovery-failure','recovery-failure-snapshot','recovery-failure-convert','recovery-failure-write','recovery-failure-full','recovery-failure-busy','stdio-failure','uncaught-exception','unhandled-rejection','fatal-dialog-failure','capture-cleanup-failure','startup-failure','appimage-backup-cleanup-failure','file-error','font-error','font-consent-error','font-list-error','font-read-error','EPERM','EACCES','EBUSY','ENOENT','ENAMETOOLONG','ENOSPC','EROFS','ENODATA','ENXIO','EAGAIN','ENOTCONN','ETIMEDOUT','EHOSTUNREACH','ENOTSUP','EREMOTEIO','EISDIR','EEXIST','EIO','ENOTDIR','EINVAL','ELOOP','EMFILE','ENFILE','UNKNOWN']);
++const reasons=new Set(['settings-carry-over-failure','update-install-acknowledged','update-lease-release-failure','update-refused-not-packaged','update-refused-unsupported-platform','update-refused-unsupported-arch','update-refused-appimage-env-missing','update-refused-appimage-path-mismatch','update-refused-appimage-not-writable','update-refused-appimage-parent-not-owned','update-refused-nsis-not-registered','update-refused-nsis-folder-mismatch','update-refused-folder-not-writable','update-refused-policy-disabled','update-refused-candidate','update-refused-cache-lock','update-refused-cache-begin','update-refused-download','update-refused-verify','update-refused-library','update-refused-handoff','update-refused-spawn','update-refused-unknown','tab-notification-failure','jump-list-failure','window-close-failure','tab-action-failure','warm-editor-failure','print-cleanup-failure','EOPRINT_READY_FALLBACK','EOPRINT_OFFSCREEN_RETRY','EOPRINT_RENDERER','EOPRINT_VIEWER','EOPRINT_READY_TIMEOUT','EOPRINT_CALLBACK_TIMEOUT','EOPRINT_CLEANUP','EOPRINT_CACHE','EOPRINT_INPUT','EOPRINT_JOB','EOPRINT_FAILED','console-error','console-warn','recovery-failure','recovery-failure-snapshot','recovery-failure-convert','recovery-failure-write','recovery-failure-full','recovery-failure-busy','stdio-failure','uncaught-exception','unhandled-rejection','fatal-dialog-failure','capture-cleanup-failure','startup-failure','appimage-backup-cleanup-failure','file-error','font-error','font-consent-error','font-list-error','font-read-error','EPERM','EACCES','EBUSY','ENOENT','ENAMETOOLONG','ENOSPC','EROFS','ENODATA','ENXIO','EAGAIN','ENOTCONN','ETIMEDOUT','EHOSTUNREACH','ENOTSUP','EREMOTEIO','EISDIR','EEXIST','EIO','ENOTDIR','EINVAL','ELOOP','EMFILE','ENFILE','UNKNOWN']);
+ const pipeErrors=new Set(['EPIPE','ERR_STREAM_DESTROYED']);
+ function create(profile){
+  let tail=Promise.resolve(),failed=false;
+diff --git a/tests/desktop/editor-settings.test.cjs b/tests/desktop/editor-settings.test.cjs
+new file mode 100644
+index 0000000..d59bc21
+--- /dev/null
++++ b/tests/desktop/editor-settings.test.cjs
+@@ -0,0 +1,21 @@
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
++const {carryOver}=require('../../desktop/editor-settings.cjs');
++const PREFIX='elixiroffice-desktop-';
++async function partition(root,name,text,time){
++ const dir=path.join(root,'Partitions',name,'Local Storage','leveldb');await fs.mkdir(dir,{recursive:true});
++ for(const file of ['CURRENT','000003.log','LOCK']){await fs.writeFile(path.join(dir,file),text);await fs.utimes(path.join(dir,file),time,time);}
++}
++const data=(root,name,file='000003.log')=>fs.readFile(path.join(root,'Partitions',name,'Local Storage','leveldb',file),'utf8').catch(()=>null);
++test('a new version takes over the settings used last, once, and leaves the others alone',async t=>{
++ const root=await fs.mkdtemp(path.join(os.tmpdir(),'editor-settings-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
++ assert.equal(await carryOver(root,PREFIX,'new'),false);
++ await partition(root,PREFIX+'a','older',1000);await partition(root,PREFIX+'b','latest',2000);await partition(root,'other','foreign',3000);
++ assert.equal(await carryOver(root,PREFIX,'new'),true);
++ assert.equal(await data(root,PREFIX+'new'),'latest');
++ assert.equal(await data(root,PREFIX+'new','LOCK'),null);
++ assert.equal(await data(root,PREFIX+'b'),'latest');
++ await partition(root,PREFIX+'b','changed',4000);
++ assert.equal(await carryOver(root,PREFIX,'new'),false);
++ assert.equal(await data(root,PREFIX+'new'),'latest');
++});
