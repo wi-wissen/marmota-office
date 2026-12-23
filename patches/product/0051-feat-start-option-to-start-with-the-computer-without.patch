@@ -1,0 +1,415 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 09:29:09 +0000
+Subject: [PATCH] feat(start): option to start with the computer, without a
+ window
+
+---
+ desktop/login-start.cjs            | 45 +++++++++++++++
+ desktop/main.cjs                   | 23 +++++---
+ desktop/renderer.js                |  9 ++-
+ desktop/warm-editor.cjs            |  5 ++
+ tests/desktop/login-start.test.cjs | 90 ++++++++++++++++++++++++++++++
+ tools/desktop/i18n-extra.json      | 36 +++++++++---
+ 6 files changed, 189 insertions(+), 19 deletions(-)
+ create mode 100644 desktop/login-start.cjs
+ create mode 100644 tests/desktop/login-start.test.cjs
+
+diff --git a/desktop/login-start.cjs b/desktop/login-start.cjs
+new file mode 100644
+index 0000000..040de80
+--- /dev/null
++++ b/desktop/login-start.cjs
+@@ -0,0 +1,45 @@
++/* SPDX-FileCopyrightText: 2026 Marmota Office contributors */
++/* SPDX-License-Identifier: AGPL-3.0-only */
++'use strict';
++// Start with the computer, without a window: the slow first start is then over before a file is opened.
++// Goes together with "keep ready in the background". The entry of the system is the only place where this is
++// kept, so that switching it off there counts too.
++const nodeFs=require('node:fs'),path=require('node:path');
++const ARGUMENT='--background';
++const requested=argv=>argv.includes(ARGUMENT);
++const withoutArgument=argv=>argv.filter(value=>value!==ARGUMENT);
++// Desktop Entry Specification: quoted argument, then the escapes of a string value, then the field codes.
++const quoted=value=>('"'+value.replace(/["`$\\]/g,'\\$&')+'"').replace(/\\/g,'\\\\').replace(/%/g,'%%');
++// English; the translations are in tools/desktop/i18n-extra.json.
++const STRINGS=Object.freeze({
++ startAtLogin:'Also start when I sign in to the computer, without a window',
++ startAtLoginNote:'The first file then opens faster. In return, the app takes about 700 MB of memory all the time.'
++});
++function create({app,appId,home,platform=process.platform,env=process.env,executable=process.execPath,packaged=app.isPackaged,fs=nodeFs}){
++ // Flatpak and Snap keep the autostart folder of the system out of reach.
++ const available=packaged===true&&(platform==='win32'||platform==='linux'&&!env.FLATPAK_ID&&!env.SNAP);
++ const windows={path:executable,args:[ARGUMENT]};
++ const folder=()=>path.join(env.XDG_CONFIG_HOME&&path.isAbsolute(env.XDG_CONFIG_HOME)?env.XDG_CONFIG_HOME:path.join(home,'.config'),'autostart');
++ const file=()=>path.join(folder(),appId+'.desktop');
++ function command(){
++  const starter=path.join(path.dirname(executable),'marmota'); // prepares slide shows on a second display
++  return quoted(env.APPIMAGE||(fs.existsSync(starter)?starter:executable))+' '+ARGUMENT;
++ }
++ function enabled(){
++  if(!available)return false;
++  if(platform==='win32'){const state=app.getLoginItemSettings(windows);return state.openAtLogin===true&&state.executableWillLaunchAtLogin===true;}
++  let lines;
++  try{lines=fs.readFileSync(file(),'utf8').split(/\r?\n/);}catch(error){if(error.code==='ENOENT')return false;throw error;}
++  return lines.includes('Exec='+command())&&!lines.includes('Hidden=true')&&!lines.includes('X-GNOME-Autostart-enabled=false');
++ }
++ function set(value){
++  if(!available){if(value)throw Error('Starting with the computer is not available');return;}
++  if(value===enabled())return;
++  if(platform==='win32'){app.setLoginItemSettings({...windows,openAtLogin:value,enabled:value});return;}
++  if(!value){fs.rmSync(file(),{force:true});return;}
++  fs.mkdirSync(folder(),{recursive:true,mode:0o700});
++  fs.writeFileSync(file(),['[Desktop Entry]','Type=Application','Name=Marmota Office','Exec='+command(),'Icon='+appId,'Terminal=false','NoDisplay=true','X-GNOME-Autostart-enabled=true',''].join('\n'));
++ }
++ return {available,enabled,set};
++}
++module.exports={ARGUMENT,STRINGS,requested,withoutArgument,create};
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index 971f58e..ec0ca14 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -19,6 +19,7 @@ if (process.env.EO_DESKTOP_PROFILE) app.setPath('userData',path.resolve(process.
+ // Hardware graphics acceleration can only change before the app is ready.
+ const graphicsState=require('./graphics.cjs').decide({argv:process.argv,env:process.env,userData:app.getPath('userData')});
+ if(graphicsState.disabled)app.disableHardwareAcceleration();
++const loginStart=require('./login-start.cjs'),startAtLogin=loginStart.create({app,appId:'net.wi7.MarmotaOffice',home:app.getPath('home')});
+ app.commandLine.appendSwitch('disable-background-networking');
+ app.commandLine.appendSwitch('disable-component-update');
+ const secrets=require('./secrets.cjs');if(secrets.inFlatpak())app.commandLine.appendSwitch('enable-features',secrets.portalFeature);
+@@ -89,7 +90,7 @@ let captureOptions,captureStartupError;
+ let languageInfo,defaultDocumentLanguage;
+ function documentLanguage(){return captureOptions?languageInfo.language:defaultDocumentLanguage;}
+ const fatalFallback={fatalMessage:'ElixirOffice encountered an unexpected problem and needs to close.',fatalDetail:'Changes not yet saved may be lost. Open the app again to continue.',close:'Close'};
+-const tabEnglish={...require('./tab-strings.json'),...require('./update-strings.cjs'),...require('./display-language-strings.cjs'),...require('./lock-strings.cjs'),...require('./interface-size-strings.json'),exportTitle:'Export a copy',exportButton:'Export',exportNote:'The document stays open on its original file.',linkMissing:'The file does not exist or cannot be reached.',linkDenied:'A link cannot open programs, scripts or installers.',linkRelative:'This link is relative to the document: save the document first.',linkFailed:'The file could not be opened.',linkConfirm:'Open this file with its default application?',linkOpen:'Open',aiPrivateHttp:'This connection is not encrypted. Use it only on a network you trust.',cancel:'Cancel'};
++const tabEnglish={...require('./tab-strings.json'),...require('./login-start.cjs').STRINGS,...require('./update-strings.cjs'),...require('./display-language-strings.cjs'),...require('./lock-strings.cjs'),...require('./interface-size-strings.json'),exportTitle:'Export a copy',exportButton:'Export',exportNote:'The document stays open on its original file.',linkMissing:'The file does not exist or cannot be reached.',linkDenied:'A link cannot open programs, scripts or installers.',linkRelative:'This link is relative to the document: save the document first.',linkFailed:'The file could not be opened.',linkConfirm:'Open this file with its default application?',linkOpen:'Open',aiPrivateHttp:'This connection is not encrypted. Use it only on a network you trust.',cancel:'Cancel'};
+ function localizedStrings(){
+  const strings={...languageInfo?.strings};
+  for(const [key,value] of Object.entries(tabEnglish))if(typeof strings[key]!=='string'||!strings[key].trim())strings[key]=value;
+@@ -124,7 +125,7 @@ if(captureStartupError){try{captureConsoleError('ElixirOffice capture startup fa
+ else if(!app.requestSingleInstanceLock()){if(captureOptions)cleanupCapture().catch(()=>safety.log('capture-cleanup-failure')).then(()=>app.exit(1)).catch(()=>{void safety.log('capture-cleanup-failure');app.exit(1)});else app.quit();}
+ else {
+ 
+-app.on('second-instance',(_event,argv)=>{if(captureOptions)return;const items=kinds.launch(argv,documentPaths(argv.slice(1),documentPath));for(const item of items)enqueueFile(item);if(!items.length&&showStart())return;win?.show();win?.focus();});
++app.on('second-instance',(_event,argv)=>{if(captureOptions)return;const items=kinds.launch(argv,documentPaths(argv.slice(1),documentPath));for(const item of items)enqueueFile(item);if(!items.length&&(loginStart.requested(argv)||showStart()))return;win?.show();win?.focus();});
+ app.on('open-file',(event,file)=>{event.preventDefault();if(captureOptions)return;const selected=documentPath(file);if(selected)enqueueFile(selected);});
+ app.whenReady().then(async()=>{perfTrace.mark('startup','app-ready',{ms:Date.now()-perfBootStart});await perfTrace.span('startup','start-function',()=>start());perfTrace.mark('startup','first-window-shown');}).catch(async error=>{
+  if(captureOptions){console.error(error.message);appClosing=true;if(win&&!win.isDestroyed())win.destroy();try{await cleanupCapture()}catch{await safety.log('capture-cleanup-failure')}finally{app.exit(1)}}
+@@ -681,7 +682,7 @@ function quitApplication(reason='unknown',{restart=false}={}){
+    return true;
+   };
+   const quit=()=>{
+-   if(restart){if(systemExiting)throw Error('System exit pending');app.relaunch({args:require('./display-language.cjs').restartArguments(process.argv.slice(1))});}
++   if(restart){if(systemExiting)throw Error('System exit pending');app.relaunch({args:loginStart.withoutArgument(require('./display-language.cjs').restartArguments(process.argv.slice(1)))});}
+    disposeWarmEditor();residentTray?.destroy();residentTray=null;appClosing=true;app.quit();
+   };
+   if(updateController)return updateController.exit({reason:systemExiting?'shutdown':reason,barrier,quit,restore:restoreAfterExitFailure});
+@@ -960,6 +961,8 @@ async function start() {
+ 
+   settings=require('./font-preferences.cjs').migrate(settings,{capture:!!captureOptions});
+   settings.keepReadyInBackground=settings.keepReadyInBackground===true||settings.warmEditorInBackground===true;
++  const background=!captureOptions&&loginStart.requested(launchArguments)&&!pendingPaths.length;
++  if(background&&!residentEnabled()){app.exit(0);return;}
+   releaseNotice=require('./release-notice.cjs').create({
+    version:app.getVersion(),state:settings.releaseNotice,
+    save:value=>{settings.releaseNotice=value;return persist();},
+@@ -1046,7 +1049,7 @@ async function start() {
+    },diagnostics:event=>openDiagnostics.record({trace:0,...event})
+   });
+   warmEditorManager=require('./warm-editor.cjs').create({enabled:residentEnabled,createWindow:options=>tabHost.createWindow(options),createSession,loadSession,onReady:()=>perfTrace.mark('warm-editor','warm-editor-ready'),log:code=>void safety.log(code),delayMs:1000});
+-  const owner=tabHost.createWindow({kind:kinds.ofItem(initialPaths[0])});win=owner.window;await owner.ready;
++  const owner=tabHost.createWindow({hidden:background,kind:kinds.ofItem(initialPaths[0])});win=owner.window;await owner.ready;
+   const initialDocument=createSession(owner.id,{pending:pendingPaths.drain()});
+ 
+   handle('chrome-mode',()=>({compact:registry.window(registry.context().windowId).frame?.effectiveFrame==='compact'}));
+@@ -1393,14 +1396,15 @@ async function start() {
+     rememberWindowPlacement:settings.rememberWindowPlacement!==false,
+     openInTabs:settings.openInTabs===true,showHomeTab:settings.showHomeTab===true,
+     keepReadyInBackground:settings.keepReadyInBackground===true||settings.warmEditorInBackground===true,
++    startAtLogin:startAtLogin.enabled(),startAtLoginAvailable:startAtLogin.available,
+     hardwareAcceleration:settings.hardwareAcceleration!==false,hardwareAccelerationActive:!graphicsState.disabled,
+     customTitleBarAvailable:tabHost.compactAvailable(),
+     effectiveFrame:registry.window(registry.context().windowId).frame?.effectiveFrame||'native'
+   }));
+   handle('window-settings',async value=>{
+     if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid window settings');
+-    for(const key of ['showQuickAccess','customTitleBar','openInTabs','showHomeTab','rememberWindowPlacement','keepReadyInBackground','hardwareAcceleration'])if(key in value&&typeof value[key]!=='boolean')throw Error('Invalid window settings');
+-    if(!['showQuickAccess','customTitleBar','openInTabs','showHomeTab','rememberWindowPlacement','keepReadyInBackground','hardwareAcceleration'].some(key=>key in value))throw Error('Invalid window settings');
++    for(const key of ['showQuickAccess','customTitleBar','openInTabs','showHomeTab','rememberWindowPlacement','keepReadyInBackground','startAtLogin','hardwareAcceleration'])if(key in value&&typeof value[key]!=='boolean')throw Error('Invalid window settings');
++    if(!['showQuickAccess','customTitleBar','openInTabs','showHomeTab','rememberWindowPlacement','keepReadyInBackground','startAtLogin','hardwareAcceleration'].some(key=>key in value))throw Error('Invalid window settings');
+     if(value.customTitleBar&&settings.customTitleBar===false&&!tabHost.compactAvailable())throw Error(t('nativeTitleBarUnavailable'));
+     for(const key of ['showQuickAccess','customTitleBar','openInTabs','showHomeTab','rememberWindowPlacement','keepReadyInBackground','hardwareAcceleration'])if(key in value)settings[key]=value[key];
+     if('rememberWindowPlacement' in value){
+@@ -1411,7 +1415,7 @@ async function start() {
+         if(placement)settings.windowState=placement;
+       }
+     }
+-    await persist();for(const owner of registry.windows())registry.changed(owner.id);if('showQuickAccess' in value)broadcastQuickAccess();if('keepReadyInBackground' in value){refreshResidentTray();if(!value.keepReadyInBackground)disposeWarmEditor();else if(!visibleWindows().length)scheduleWarmEditor();}return true;
++    await persist();for(const owner of registry.windows())registry.changed(owner.id);if('showQuickAccess' in value)broadcastQuickAccess();if('startAtLogin' in value||!residentEnabled())startAtLogin.set(value.startAtLogin===true&&residentEnabled());if('keepReadyInBackground' in value){refreshResidentTray();if(!value.keepReadyInBackground)disposeWarmEditor();else if(!visibleWindows().length)scheduleWarmEditor();}return true;
+   });
+   handle('recovery-options',()=>({enabled:settings.recoveryEnabled!==false,seconds:[15,30,60,120,300].includes(settings.recoverySeconds)?settings.recoverySeconds:60}));
+   handle('recovery-settings',async(value)=>{
+@@ -1546,9 +1550,12 @@ async function start() {
+ 
+   documentHandlersReady=true;
+   initialDocument.state.pending.push(...pendingPaths.drain());
++  // Meanwhile a file may have been opened or the app been started again: then this is an ordinary first window.
++  initialDocument.state.warm=background&&!initialDocument.state.pending.length&&!owner.window.isVisible()&&warmEditorManager.adopt(owner,initialDocument);
++  if(background&&!initialDocument.state.warm)owner.window.show();
+   await tabHost.loadDocument(initialDocument);registry.activate(initialDocument.id);
+   if(!captureOptions)void releaseNotice.check();
+-  if(!pendingPaths.length)scheduleWarmEditor();
++  if(!pendingPaths.length&&!initialDocument.state.warm)scheduleWarmEditor();
+   if(captureOptions){
+     (async()=>{
+       for(let i=0;i<600;i++){if(await docContents().executeJavaScript('!!window.EODesktopCapture'))break;await new Promise(resolve=>setTimeout(resolve,200));if(i===599)throw Error('Capture shell did not become ready')}
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index c5ee725..1cad855 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -761,6 +761,11 @@ async function showOptions(){
+  home.type='checkbox';home.id='show-home-tab';home.checked=windowOptions.showHomeTab===true;home.disabled=!tabs.checked;
+  homeNote.id='home-tab-requires-tabs';homeNote.textContent=t('homeTabRequiresTabs');home.setAttribute('aria-describedby',homeNote.id);
+  ready.type='checkbox';ready.id='keep-ready-in-background';ready.checked=windowOptions.keepReadyInBackground===true;
++ const loginLabel=document.createElement('label'),login=document.createElement('input'),loginNote=document.createElement('p');
++ login.type='checkbox';login.id='start-at-login';login.checked=windowOptions.startAtLogin===true;login.disabled=!ready.checked;
++ loginNote.id='start-at-login-note';loginNote.textContent=t('startAtLoginNote');login.setAttribute('aria-describedby',loginNote.id);
++ loginLabel.append(login,document.createTextNode(t('startAtLogin')));
++ ready.addEventListener('change',()=>{login.disabled=!ready.checked;});
+  tabs.addEventListener('change',()=>{home.disabled=!tabs.checked;});
+  tabsLabel.append(tabs,document.createTextNode(t('openDocumentsInTabs')));homeLabel.append(home,document.createTextNode(t('showHomeTab')));readyLabel.append(ready,document.createTextNode(t('keepReadyInBackground')));
+  const quickLabel=document.createElement('label'),quick=document.createElement('input');
+@@ -768,7 +773,7 @@ async function showOptions(){
+  const placementLabel=document.createElement('label'),placement=document.createElement('input');
+  placement.type='checkbox';placement.id='remember-window-placement';placement.checked=windowOptions.rememberWindowPlacement!==false;
+  placementLabel.append(placement,document.createTextNode(t('rememberWindowPlacement')));
+- windowGroup.append(quickLabel,placementLabel,tabsLabel,homeLabel,homeNote,readyLabel);
++ windowGroup.append(quickLabel,placementLabel,tabsLabel,homeLabel,homeNote,readyLabel,...(windowOptions.startAtLoginAvailable?[loginLabel,loginNote]:[]));
+  const customFrameLabel=document.createElement('label'),customFrame=document.createElement('input'),customFrameDescription=document.createElement('p'),customFrameNote=document.createElement('p');
+  customFrame.type='checkbox';customFrame.id='custom-title-bar';customFrame.checked=windowOptions.customTitleBar;
+  customFrame.disabled=!windowOptions.customTitleBarAvailable&&!customFrame.checked;
+@@ -807,7 +812,7 @@ async function showOptions(){
+  displayLanguage.addEventListener('change',refreshRestart);gpu.addEventListener('change',refreshRestart);refreshRestart();
+  async function saveOptions(restart=false){
+   if(savingOptions)return;savingOptions=true;saveButton.disabled=true;restartButton.disabled=true;
+-  try{await eoDesktop.releaseSettings({enabled:releaseEnabled.checked,automatic:automatic.checked});await eoDesktop.windowSettings({showQuickAccess:quick.checked,customTitleBar:customFrame.checked,openInTabs:tabs.checked,showHomeTab:home.checked,rememberWindowPlacement:placement.checked,hardwareAcceleration:gpu.checked,keepReadyInBackground:ready.checked});await eoDesktop.recoverySettings({enabled:enabled.checked,seconds:Number(interval.value)});const name=await eoDesktop.authorSave(author.value);if(main?.api){main.api.User?.setUserName(name);main.api.DocInfo?.get_UserInfo()?.put_FullName(name);frame.AscCommon.UserInfoParser.setCurrentName(name);if(main.appOptions.user)main.appOptions.user.fullname=name;if(main.editorConfig.user)main.editorConfig.user.name=name;(frame.DE||frame.SSE||frame.PE||frame.PDFE).getController('Viewport').getView('Common.Views.Header')?.setUserName(frame.AscCommon.UserInfoParser.getParsedName(name));}await eoDesktop.interfaceSizeSet(Number(interfaceSelect.value));await eoDesktop.languageSettings(displayLanguage.value);box.close();if(restart)await eoDesktop.restart();}
++  try{await eoDesktop.releaseSettings({enabled:releaseEnabled.checked,automatic:automatic.checked});await eoDesktop.windowSettings({showQuickAccess:quick.checked,customTitleBar:customFrame.checked,openInTabs:tabs.checked,showHomeTab:home.checked,rememberWindowPlacement:placement.checked,hardwareAcceleration:gpu.checked,keepReadyInBackground:ready.checked,...(windowOptions.startAtLoginAvailable?{startAtLogin:ready.checked&&login.checked}:{})});await eoDesktop.recoverySettings({enabled:enabled.checked,seconds:Number(interval.value)});const name=await eoDesktop.authorSave(author.value);if(main?.api){main.api.User?.setUserName(name);main.api.DocInfo?.get_UserInfo()?.put_FullName(name);frame.AscCommon.UserInfoParser.setCurrentName(name);if(main.appOptions.user)main.appOptions.user.fullname=name;if(main.editorConfig.user)main.editorConfig.user.name=name;(frame.DE||frame.SSE||frame.PE||frame.PDFE).getController('Viewport').getView('Common.Views.Header')?.setUserName(frame.AscCommon.UserInfoParser.getParsedName(name));}await eoDesktop.interfaceSizeSet(Number(interfaceSelect.value));await eoDesktop.languageSettings(displayLanguage.value);box.close();if(restart)await eoDesktop.restart();}
+   finally{savingOptions=false;saveButton.disabled=false;restartButton.disabled=false;}
+  }
+  const saveButton=modalButton(actions,t('save'),()=>saveOptions());
+diff --git a/desktop/warm-editor.cjs b/desktop/warm-editor.cjs
+index d5d969d..95093e4 100644
+--- a/desktop/warm-editor.cjs
++++ b/desktop/warm-editor.cjs
+@@ -35,6 +35,11 @@ module.exports={create({enabled,createWindow,createSession,loadSession,onReady=(
+    if(!state?.session||state.ready||state.session.id!==sessionId)return false;
+    state={creating:state.creating,session:state.session,owner:state.owner,loading:false,ready:true};onReady(state.session);return true;
+   },
++  // The first window of a start without a window: it becomes the warm editor.
++  adopt(owner,session){
++   if(!enabled()||state||timer!==null||creating)return false;
++   state={creating:++generation,session,owner,loading:true};return true;
++  },
+   // Also hands over an editor that is still loading: it opens the file as soon as it is ready.
+   take({loading=false}={}){
+    if(!state?.session||!state.ready&&!loading)return null;
+diff --git a/tests/desktop/login-start.test.cjs b/tests/desktop/login-start.test.cjs
+new file mode 100644
+index 0000000..3fe90ea
+--- /dev/null
++++ b/tests/desktop/login-start.test.cjs
+@@ -0,0 +1,90 @@
++/* SPDX-FileCopyrightText: 2026 Marmota Office contributors */
++/* SPDX-License-Identifier: AGPL-3.0-only */
++'use strict';
++const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm'),{createRequire}=require('node:module'),{performance}=require('node:perf_hooks');
++const loginStart=require('../../desktop/login-start.cjs'),warmEditor=require('../../desktop/warm-editor.cjs');
++const helper=path.join(__dirname,'close-recovery.test.cjs'),load=createRequire(helper),scope={exports:{}};
++vm.runInNewContext(fs.readFileSync(helper,'utf8')+'\nmodule.exports={boot};',{require:name=>name==='node:test'?()=>{}:load(name),module:scope,__dirname,process,console,Buffer,Uint8Array,URL,setTimeout,clearTimeout,setImmediate,performance});
++const {boot}=scope.exports;
++
++function linux(t,options={}){
++ const home=fs.mkdtempSync(path.join(os.tmpdir(),'eo-login-start-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
++ const make=more=>loginStart.create({app:{},appId:'net.wi7.MarmotaOffice',home,platform:'linux',env:{},executable:'/opt/marmota/marmota-office',packaged:true,...options,...more});
++ return {home,make,file:path.join(home,'.config/autostart/net.wi7.MarmotaOffice.desktop')};
++}
++test('Linux: the entry in the autostart folder is made, read and removed',t=>{
++ const {make,file}=linux(t),entry=make();
++ assert.equal(entry.available,true);assert.equal(entry.enabled(),false);
++ entry.set(true);assert.equal(entry.enabled(),true);
++ const text=fs.readFileSync(file,'utf8');
++ assert.match(text,/^\[Desktop Entry\]\n/);assert.match(text,/^Exec="\/opt\/marmota\/marmota-office" --background$/m);
++ assert.equal(make({executable:'/other/marmota-office'}).enabled(),false,'the entry of another copy');
++ entry.set(false);assert.equal(fs.existsSync(file),false);assert.equal(entry.enabled(),false);
++});
++test('Linux: switched off in the settings of the desktop counts, switching on again repairs it',t=>{
++ const {make,file}=linux(t),entry=make();entry.set(true);const text=fs.readFileSync(file,'utf8');
++ for(const off of [text.replace('enabled=true','enabled=false'),text+'Hidden=true\n']){
++  fs.writeFileSync(file,off);assert.equal(entry.enabled(),false);entry.set(true);assert.equal(entry.enabled(),true);
++ }
++});
++test('Linux: the start script, an AppImage and special characters in the path',t=>{
++ const {home,make,file}=linux(t),program=path.join(home,'50% $a "b"\\c');fs.mkdirSync(program);fs.writeFileSync(path.join(program,'marmota'),'');
++ make({executable:path.join(program,'marmota-office')}).set(true);
++ const exec=/^Exec=(.*)$/m.exec(fs.readFileSync(file,'utf8'))[1];
++ assert.ok(exec.endsWith('/50%% \\\\$a \\\\"b\\\\"\\\\\\\\c/marmota" --background'),exec);
++ make({env:{APPIMAGE:'/home/me/Marmota.AppImage'}}).set(true);
++ assert.match(fs.readFileSync(file,'utf8'),/^Exec="\/home\/me\/Marmota\.AppImage" --background$/m);
++});
++test('not offered where the system has no entry for it',t=>{
++ for(const options of [{env:{FLATPAK_ID:'x'}},{env:{SNAP:'/snap/x'}},{platform:'darwin'},{packaged:false}]){
++  const {make,file}=linux(t,options),entry=make();
++  assert.equal(entry.available,false);assert.equal(entry.enabled(),false);
++  assert.throws(()=>entry.set(true),/not available/);entry.set(false);assert.equal(fs.existsSync(file),false);
++ }
++});
++test('Windows: the entry of the system decides, also when it was switched off in the Task Manager',()=>{
++ const calls=[];let state={openAtLogin:false,executableWillLaunchAtLogin:false};
++ const app={getLoginItemSettings:options=>{calls.push(options);return state;},setLoginItemSettings:options=>{calls.push(options);state={openAtLogin:options.openAtLogin,executableWillLaunchAtLogin:options.enabled};}};
++ const entry=loginStart.create({app,appId:'x',home:'C:\\',platform:'win32',env:{},executable:'C:\\Program Files\\Marmota Office\\Marmota Office.exe',packaged:true});
++ assert.equal(entry.enabled(),false);entry.set(true);assert.equal(entry.enabled(),true);
++ assert.deepEqual(calls.find(call=>'openAtLogin' in call),{path:'C:\\Program Files\\Marmota Office\\Marmota Office.exe',args:['--background'],openAtLogin:true,enabled:true});
++ state={openAtLogin:true,executableWillLaunchAtLogin:false};assert.equal(entry.enabled(),false);
++ state={openAtLogin:true,executableWillLaunchAtLogin:true};entry.set(false);assert.equal(entry.enabled(),false);
++});
++test('the first window of a start without a window becomes the warm editor',()=>{
++ let on=false;const owner={window:{show(){this.shown=true;},isDestroyed:()=>false}},session={id:'s'};
++ const manager=warmEditor.create({enabled:()=>on,createWindow(){},createSession(){},loadSession(){}});
++ assert.equal(manager.adopt(owner,session),false);on=true;
++ assert.equal(manager.adopt(owner,session),true);assert.equal(manager.adopt(owner,session),false);
++ assert.equal(manager.ready('s'),true);assert.equal(manager.take().session,session);assert.equal(owner.window.shown,true);
++});
++test('starting with --background: no window, only together with keep ready',async()=>{
++ const e=await boot({extraArgs:['--background'],fontSettings:{keepReadyInBackground:true}});try{
++  assert.equal(e.shell.options.show,false);assert.equal(e.shell.showCalls||0,0);assert.equal(e.evaluate('warmEditorManager.status().session!==null'),true);
++ }finally{await e.cleanup()}
++ const plain=await boot({fontSettings:{keepReadyInBackground:true}});try{assert.notEqual(plain.shell.options.show,false);}finally{await plain.cleanup()}
++});
++test('the option is off, needs a boolean and is not stored in our settings',async()=>{
++ const e=await boot({});try{
++  const options=await e.invoke('window-options');assert.equal(options.startAtLogin,false);assert.equal(options.startAtLoginAvailable,false);
++  await assert.rejects(e.invoke('window-settings',{startAtLogin:'yes'}),/Invalid window settings/);
++  await assert.rejects(e.invoke('window-settings',{keepReadyInBackground:true,startAtLogin:true}),/not available/);
++ }finally{await e.cleanup()}
++});
++test('the texts exist and are translated where our own texts are',()=>{
++ const translations=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../tools/desktop/i18n-extra.json'),'utf8'));
++ for(const key of Object.keys(loginStart.STRINGS)){
++  assert.equal(translations.en[key],loginStart.STRINGS[key]);
++  for(const language of ['fr','de','es','it','pt','pt-pt','nl','pl'])assert.ok(translations[language][key]&&translations[language][key]!==loginStart.STRINGS[key],language+' '+key);
++ }
++});
++test('the app started again shows the start page in the window kept ready, a file goes straight into it',async()=>{
++ for(const [argument,home] of [[null,true],['--app=documents',false]]){
++  const sent=[],e=await boot({extraArgs:['--background'],fontSettings:{keepReadyInBackground:true},onSend:(...message)=>sent.push(message)});try{
++   e.evaluate('warmEditorManager.ready(warmEditorManager.status().session.id)');
++   if(argument)e.evaluate(`enqueueFile(${JSON.stringify(argument)});`);else assert.equal(e.evaluate('showStart()'),true);
++   const shown=sent.map(message=>message.flat()).find(message=>message.includes('shown'));
++   assert.equal(shown?.find(value=>value&&typeof value==='object'&&'home' in value)?.home,home);assert.ok(e.shell.showCalls>0);
++  }finally{await e.cleanup()}
++ }
++});
+diff --git a/tools/desktop/i18n-extra.json b/tools/desktop/i18n-extra.json
+index 99d0720..746fc8e 100644
+--- a/tools/desktop/i18n-extra.json
++++ b/tools/desktop/i18n-extra.json
+@@ -201,7 +201,9 @@
+     "openDamaged": "ElixirOffice can't open this file because its contents are damaged or it is not a real document file.",
+     "saveAsPdfPrinter": "Save as PDF",
+     "keepReadyInBackground": "Keep ElixirOffice ready in the background after the last window is closed",
+-    "passwordRecoveryOff": "AutoRecover is off for this document because it has a password."
++    "passwordRecoveryOff": "AutoRecover is off for this document because it has a password.",
++    "startAtLogin": "Also start when I sign in to the computer, without a window",
++    "startAtLoginNote": "The first file then opens faster. In return, the app takes about 700 MB of memory all the time."
+   },
+   "fr": {
+     "privacy": "Les documents restent sur cet ordinateur",
+@@ -405,7 +407,9 @@
+     "saveAsPdfPrinter": "Enregistrer en PDF",
+     "keepReadyInBackground": "Garder ElixirOffice prêt en arrière-plan après la fermeture de la dernière fenêtre",
+     "saveLossMd": "Enregistrer au format Markdown ? La mise en page, les couleurs et les positions des images ne peuvent pas être entièrement conservées.",
+-    "passwordRecoveryOff": "La récupération automatique est désactivée pour ce document, car il est protégé par un mot de passe."
++    "passwordRecoveryOff": "La récupération automatique est désactivée pour ce document, car il est protégé par un mot de passe.",
++    "startAtLogin": "Démarrer aussi à l’ouverture de session, sans fenêtre",
++    "startAtLoginNote": "Le premier fichier s’ouvre alors plus vite. En contrepartie, l’application occupe en permanence environ 700 Mo de mémoire."
+   },
+   "de": {
+     "privacy": "Dokumente bleiben auf diesem Computer",
+@@ -609,7 +613,9 @@
+     "clearRecents": "Liste leeren",
+     "temporaryLocation": "Diese Datei befindet sich in einem temporären Ordner. Speichern Sie eine Kopie, um Ihre Änderungen zu behalten.",
+     "saveAs": "Speichern unter",
+-    "passwordRecoveryOff": "Für dieses Dokument wird keine Wiederherstellungsdatei angelegt, weil es ein Kennwort hat."
++    "passwordRecoveryOff": "Für dieses Dokument wird keine Wiederherstellungsdatei angelegt, weil es ein Kennwort hat.",
++    "startAtLogin": "Auch beim Anmelden am Computer starten, ohne Fenster",
++    "startAtLoginNote": "Die erste Datei öffnet sich dann schneller. Dafür belegt die App ständig rund 700 MB Arbeitsspeicher."
+   },
+   "es": {
+     "privacy": "Los documentos permanecen en este equipo",
+@@ -813,7 +819,9 @@
+     "clearRecents": "Borrar lista",
+     "temporaryLocation": "Este archivo está en una carpeta temporal. Guarde una copia para conservar los cambios.",
+     "saveAs": "Guardar como",
+-    "passwordRecoveryOff": "La recuperación automática está desactivada para este documento porque tiene contraseña."
++    "passwordRecoveryOff": "La recuperación automática está desactivada para este documento porque tiene contraseña.",
++    "startAtLogin": "Iniciar también al iniciar sesión en el equipo, sin ventana",
++    "startAtLoginNote": "El primer archivo se abre entonces más rápido. A cambio, la aplicación ocupa siempre unos 700 MB de memoria."
+   },
+   "it": {
+     "privacy": "I documenti restano su questo computer",
+@@ -1017,7 +1025,9 @@
+     "clearRecents": "Cancella elenco",
+     "temporaryLocation": "Questo file si trova in una cartella temporanea. Salva una copia per conservare le modifiche.",
+     "saveAs": "Salva con nome",
+-    "passwordRecoveryOff": "Il ripristino automatico è disattivato per questo documento perché ha una password."
++    "passwordRecoveryOff": "Il ripristino automatico è disattivato per questo documento perché ha una password.",
++    "startAtLogin": "Avvia anche all’accesso al computer, senza finestra",
++    "startAtLoginNote": "Il primo file si apre così più velocemente. In cambio, l’app occupa sempre circa 700 MB di memoria."
+   },
+   "pt": {
+     "privacy": "Os documentos ficam neste computador",
+@@ -1221,7 +1231,9 @@
+     "clearRecents": "Limpar lista",
+     "temporaryLocation": "Este arquivo está em uma pasta temporária. Salve uma cópia para manter as alterações.",
+     "saveAs": "Salvar Como",
+-    "passwordRecoveryOff": "A recuperação automática está desativada para este documento porque ele tem senha."
++    "passwordRecoveryOff": "A recuperação automática está desativada para este documento porque ele tem senha.",
++    "startAtLogin": "Iniciar também ao entrar no computador, sem janela",
++    "startAtLoginNote": "O primeiro arquivo abre então mais rápido. Em troca, o aplicativo ocupa sempre cerca de 700 MB de memória."
+   },
+   "pt-pt": {
+     "privacy": "Os documentos ficam neste computador",
+@@ -1425,7 +1437,9 @@
+     "clearRecents": "Limpar lista",
+     "temporaryLocation": "Este ficheiro está numa pasta temporária. Guarde uma cópia para manter as alterações.",
+     "saveAs": "Guardar Como",
+-    "passwordRecoveryOff": "A recuperação automática está desativada para este documento porque tem palavra-passe."
++    "passwordRecoveryOff": "A recuperação automática está desativada para este documento porque tem palavra-passe.",
++    "startAtLogin": "Iniciar também ao iniciar sessão no computador, sem janela",
++    "startAtLoginNote": "O primeiro ficheiro abre então mais depressa. Em contrapartida, a aplicação ocupa sempre cerca de 700 MB de memória."
+   },
+   "nl": {
+     "privacy": "Documenten blijven op deze computer",
+@@ -1629,7 +1643,9 @@
+     "clearRecents": "Lijst wissen",
+     "temporaryLocation": "Dit bestand staat in een tijdelijke map. Sla een kopie op om uw wijzigingen te behouden.",
+     "saveAs": "Opslaan als",
+-    "passwordRecoveryOff": "AutoHerstel staat uit voor dit document omdat het een wachtwoord heeft."
++    "passwordRecoveryOff": "AutoHerstel staat uit voor dit document omdat het een wachtwoord heeft.",
++    "startAtLogin": "Ook starten bij het aanmelden op de computer, zonder venster",
++    "startAtLoginNote": "Het eerste bestand opent dan sneller. Daar staat tegenover dat de app steeds ongeveer 700 MB geheugen gebruikt."
+   },
+   "pl": {
+     "privacy": "Dokumenty pozostają na tym komputerze",
+@@ -1833,7 +1849,9 @@
+     "clearRecents": "Wyczyść listę",
+     "temporaryLocation": "Ten plik znajduje się w folderze tymczasowym. Zapisz kopię, aby zachować zmiany.",
+     "saveAs": "Zapisz jako",
+-    "passwordRecoveryOff": "Autoodzyskiwanie jest wyłączone dla tego dokumentu, ponieważ ma on hasło."
++    "passwordRecoveryOff": "Autoodzyskiwanie jest wyłączone dla tego dokumentu, ponieważ ma on hasło.",
++    "startAtLogin": "Uruchamiaj także po zalogowaniu do komputera, bez okna",
++    "startAtLoginNote": "Pierwszy plik otwiera się wtedy szybciej. W zamian aplikacja stale zajmuje około 700 MB pamięci."
+   },
+   "ru": {
+     "privacy": "Документы остаются на этом компьютере",

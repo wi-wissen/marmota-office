@@ -1,0 +1,299 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 09:28:55 +0000
+Subject: [PATCH] fix(start): with the app kept ready in the background, files
+ open for editing, also early ones, and the start page is there
+
+---
+ desktop/main.cjs                            | 24 ++++++++++-----------
+ desktop/renderer.js                         | 16 ++++++++------
+ desktop/tabs-host.cjs                       |  2 +-
+ desktop/warm-editor.cjs                     | 17 +++++++++------
+ tests/desktop/close-recovery.test.cjs       |  2 +-
+ tests/desktop/home-templates.test.cjs       |  2 +-
+ tests/desktop/warm-converter-ready.test.cjs | 11 ++++++++--
+ tests/desktop/warm-editor.test.cjs          | 11 ++++++++++
+ 8 files changed, 55 insertions(+), 30 deletions(-)
+
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index d17b4b8..971f58e 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -294,21 +294,18 @@ function showTabLimit(document){
+ }
+ function residentEnabled(){return settings.keepReadyInBackground===true||settings.warmEditorInBackground===true;}
+ function visibleWindows(){return registry.windows().filter(owner=>!owner.window.isDestroyed()&&owner.window.isVisible());}
+-function createWarmEditor(){
+- if(!warmEditorManager)return;
+- warmEditorManager.ensure();
+-}
+-function takeWarmEditor(){
+- const warm=warmEditorManager?.take();
++function takeWarmEditor(options){
++ const warm=warmEditorManager?.take(options);
+  if(!warm)return null;
+  win=warm.owner.window;
++ const document=warm.session;document.state.warm=false;
++ if(document.live)document.contents.send('eo:action','shown',{home:options?.home===true});
+  return warm;
+ }
+ function disposeWarmEditor(){warmEditorManager?.dispose();}
+ function scheduleWarmEditor(){
+  if(!tabHost||!documentHandlersReady||!residentEnabled())return;
+- warmEditorManager?.cancel();
+- setTimeout(createWarmEditor,5000);
++ warmEditorManager?.schedule(5000);
+ }
+ function showOwner(owner){
+  win=owner.window;owner.window.show();owner.window.focus();
+@@ -321,7 +318,7 @@ function showOwner(owner){
+ function showStart(){
+  if(!tabHost||!documentHandlersReady||settings.openInTabs===true)return false;
+  const open=registry.windows().find(item=>!item.window.isDestroyed()&&item.window.isVisible()&&registry.active(item.id)?.state.current===null);
+- try{void showOwner(open||takeWarmEditor()?.owner||tabHost.createWindow()).catch(()=>safety.log('startup-failure'));}
++ try{void showOwner(open||takeWarmEditor({home:true})?.owner||tabHost.createWindow()).catch(()=>safety.log('startup-failure'));}
+  catch(error){if(error?.code!=='DOCUMENT_LIMIT')throw error;showTabLimit(registry.active(registry.windows()[0]?.id));}
+  return true;
+ }
+@@ -334,7 +331,7 @@ function refreshResidentTray(){
+  residentTray.setToolTip('ElixirOffice');
+  residentTray.setContextMenu(Menu.buildFromTemplate([
+   {label:t('newDocument'),click:()=>{const owner=takeWarmEditor()?.owner||registry.windows().find(item=>!item.window.isDestroyed()&&item.window.isVisible())||tabHost.createWindow();void showOwner(owner).then(document=>{if(document?.live)document.contents.send('eo:action','new');}).catch(()=>safety.log('startup-failure'));}},
+-  {label:t('open'),click:()=>{const owner=takeWarmEditor()?.owner||registry.windows().find(item=>!item.window.isDestroyed()&&item.window.isVisible())||tabHost.createWindow();void showOwner(owner).then(document=>{if(document?.live)document.contents.send('eo:action','open');}).catch(()=>safety.log('startup-failure'));}},
++  {label:t('open'),click:()=>{const owner=takeWarmEditor({home:true})?.owner||registry.windows().find(item=>!item.window.isDestroyed()&&item.window.isVisible())||tabHost.createWindow();void showOwner(owner).then(document=>{if(document?.live)document.contents.send('eo:action','open');}).catch(()=>safety.log('startup-failure'));}},
+   {type:'separator'},
+   {label:t('quit'),click:()=>void quitApplication('user')}
+  ]));
+@@ -347,7 +344,7 @@ function enqueueFile(filename){
+   if(result==='limit')return showTabLimit();
+   return true;
+  }
+- let owner,source,warm=takeWarmEditor();
++ let owner,source,warm=takeWarmEditor({loading:true});
+  const refused=error=>{
+   if(error?.code==='DOCUMENT_LIMIT')return showTabLimit(source);
+   void safety.log('file-error');
+@@ -1423,7 +1420,8 @@ async function start() {
+   });
+   handle('recovery-list',()=>captureOptions?[]:recovery.list());
+   handle('recovery-offer',async()=>{
+-    if(captureOptions||recoveryOffered)return [];
++    // A window kept ready asks again when it is shown.
++    if(captureOptions||recoveryOffered||!documentWindow().isVisible())return [];
+     recoveryOffered=true;
+     try{return await recovery.list();}
+     catch(error){recoveryOffered=false;throw error;}
+@@ -1570,6 +1568,6 @@ app.on('before-quit',event=>{if(appClosing||captureOptions)return;event.preventD
+ powerMonitor?.on('shutdown',markSystemExit);
+ app.on('browser-window-created',(_event,window)=>{window.on('query-session-end',markSystemExit);window.on('session-end',markSystemExit);});
+ app.on('render-process-gone',(_event,_contents,details)=>{if(details?.reason==='clean-exit')return;updateExitSafe=false;void updateController?.cancel();});
+-app.on('activate',()=>{if(!tabHost)return;const warm=takeWarmEditor();if(warm){warm.owner.window.show();warm.owner.window.focus();return;}if(!registry.windows().length){const owner=tabHost.createWindow();win=owner.window;owner.ready.then(()=>loadSession(createSession(owner.id))).catch(()=>safety.log('startup-failure'));}});
++app.on('activate',()=>{if(!tabHost)return;const warm=takeWarmEditor({home:true});if(warm){warm.owner.window.show();warm.owner.window.focus();return;}if(!registry.windows().length){const owner=tabHost.createWindow();win=owner.window;owner.ready.then(()=>loadSession(createSession(owner.id))).catch(()=>safety.log('startup-failure'));}});
+ 
+ app.on('will-quit',()=>{releaseLocks();updateController?.dispose();releaseNotice?.dispose();});
+diff --git a/desktop/renderer.js b/desktop/renderer.js
+index ed003d9..c5ee725 100644
+--- a/desktop/renderer.js
++++ b/desktop/renderer.js
+@@ -223,15 +223,15 @@ async function warmEditor() {
+   opening=true;window.EOLocalFailure=null;abort=new AbortController();
+   let preparedWorker;
+   try{
+-    const runtime=await eoDesktop.warmRuntime();
++    const runtime=await eoDesktop.warmRuntime(),authorName=await eoDesktop.author();
+     eoDesktop.perfTrace({phase:'warm-editor',name:'worker-start',ms:0});preparedWorker=new Worker('/example/local-assets/sdkjs/common/desktop/legacy-worker.js');
+     preparedWorker.postMessage({prepare:true,runtime});
+     const kind='word';eoDesktop.perfTrace({phase:'warm-editor',name:'editor-start',ms:0});
+     $('home').hidden=true;$('workspace').hidden=false;
+     await new Promise((resolve,reject)=>{
+       editor=new DocsAPI.DocEditor('editor',{documentType:kind,type:'desktop',width:'100%',height:'100%',
+-        editorConfig:{mode:'view',lang:info.language,...(info.region?{region:info.region}:{}),user:{id:'local',name:''},customization:{elixirLocal:true,autosave:false,forcesave:false,plugins:false,macros:false,features:{featuresTips:false}},coEditing:{mode:'strict',change:false}},
+-        events:{onAppReady:async()=>{
++        editorConfig:editorConfig(false,authorName),
++        events:{onRequestRename:()=>{},onAppReady:async()=>{
+           if(controller)return;
+           try{
+             eoDesktop.perfTrace({phase:'warm-editor',name:'app-ready',ms:0});frame=document.querySelector('#workspace iframe').contentWindow;
+@@ -265,8 +265,10 @@ async function warmEditor() {
+     editor?.destroyEditor();editor=null;frame=null;main=null;window.EOWarmEditor=null;
+     $('home').hidden=false;$('workspace').hidden=true;
+     return false;
+-  }finally{opening=false}
++  }finally{opening=false;if(pendingRequested)setTimeout(drainPending,0)}
+ }
++// The same for the editor kept ready: how an editor is made decides whether it can edit.
++const editorConfig=(readOnly,authorName)=>({mode:readOnly?'view':'edit',lang:info.language,...(info.region?{region:info.region}:{}),user:{id:'local',name:authorName},customization:{elixirLocal:true,autosave:false,forcesave:false,plugins:false,macros:false,features:{featuresTips:false},...(info.measurementUnit?{unit:info.measurementUnit}:{})},coEditing:{mode:'strict',change:false}});
+ async function open(selected) {
+   if(!selected||opening)return;
+   opening=true;recoveryNotified=false;recoveryFailures=0;buttons(true);window.EOLocalFailure=null;window.EOLocalSession=null;abort=new AbortController();
+@@ -276,7 +278,7 @@ async function open(selected) {
+   try {
+     const warm=window.EOWarmEditor;window.EOWarmEditor=null;
+     const format=selected.format,kind={pdf:'pdf',docx:'word',odt:'word',xlsx:'cell',ods:'cell',pptx:'slide',odp:'slide'}[format];
+-    const warmUsable=!!warm?.frame&&warm.kind===kind&&warm.frame===document.querySelector('#workspace iframe')?.contentWindow;
++    const warmUsable=!!warm?.frame&&warm.kind===kind&&!selected.readOnly&&!selected.temporary&&warm.frame===document.querySelector('#workspace iframe')?.contentWindow;
+     if(!kind)throw Error('Unsupported local format');
+     if(!warmUsable){
+       compactChrome?.dispose();compactChrome=null;pdfCompatibility?.dispose();pdfCompatibility=null;controller?.dispose();controller=null;editor?.destroyEditor();
+@@ -438,7 +440,7 @@ async function open(selected) {
+     if(warmUsable)await initialize();
+     else await new Promise((resolve,reject)=>{
+       editor=new DocsAPI.DocEditor('editor',{documentType:kind,type:'desktop',width:'100%',height:'100%',
+-        editorConfig:{mode:file.readOnly?'view':'edit',lang:info.language,...(info.region?{region:info.region}:{}),user:{id:'local',name:authorName},customization:{elixirLocal:true,autosave:false,forcesave:false,plugins:false,macros:false,features:{featuresTips:false},...(info.measurementUnit?{unit:info.measurementUnit}:{})},coEditing:{mode:'strict',change:false}},
++        editorConfig:editorConfig(file.readOnly,authorName),
+         events:{...(!info.capture&&!file.temporary?{onRequestRename:()=>{}}:{}),onAppReady:()=>initialize().then(resolve,reject),onError:event=>reject(Error(event.data?.errorDescription||'Local editor failed'))}
+       });
+     });
+@@ -862,6 +864,8 @@ eoDesktop.onOperationStage(event=>{
+ });
+ eoDesktop.onAction(async (action,details)=>{
+   if(action==='font-index-ready'){fontRefreshRequested=true;const home=$('home');if(!home.hidden&&!closeCheck&&!choosingSaveAs)await refreshHome();return refreshFonts();}
++  // The window with the editor kept ready came up: with the start page in front of it, unless a file follows.
++  if(action==='shown'){if(details?.home&&window.EOWarmEditor){$('workspace').hidden=true;$('home').hidden=false;await refreshHome();}return offerRecovery();}
+   if(action==='prepare-close'){closeCheck=true;return}
+   if(action==='resume-close'){closeCheck=false;if(pendingRequested)setTimeout(drainPending,0);if(fontRefreshRequested)setTimeout(refreshFonts,0);return}
+   if(action==='pending'){pendingRequested=true;return drainPending()}
+diff --git a/desktop/tabs-host.cjs b/desktop/tabs-host.cjs
+index 092dd99..84221cb 100644
+--- a/desktop/tabs-host.cjs
++++ b/desktop/tabs-host.cjs
+@@ -195,7 +195,7 @@ function createTabHost({BrowserWindow,WebContentsView,ipcMain,registry,session,r
+   }
+   const owner=registry.registerWindow(window);owner.openInTabs=navigation().openInTabs===true;owner.frame=frame;owner.kind=kind;
+   diagnostics({stage:'window-create',durationMs:performance.now()-started,outcome:'ok'});
+-  try{bindWindow(owner,window);actions.windowCreated?.(owner);if(placement?.maximized)window.maximize?.();}
++  try{bindWindow(owner,window);actions.windowCreated?.(owner);if(placement?.maximized)hidden?window.once('show',()=>window.maximize?.()):window.maximize?.();}
+   catch(error){
+    if(frame.effectiveFrame==='compact'){owner.ready=recoverNative(owner,placement);return owner;}
+    owner.allowClose=true;window.destroy();if(registry.windows().includes(owner)&&!owner.documents.length)registry.removeWindow(owner.id);throw error;
+diff --git a/desktop/warm-editor.cjs b/desktop/warm-editor.cjs
+index 878e345..d5d969d 100644
+--- a/desktop/warm-editor.cjs
++++ b/desktop/warm-editor.cjs
+@@ -2,9 +2,11 @@
+ 'use strict';
+ module.exports={create({enabled,createWindow,createSession,loadSession,onReady=()=>{},log=()=>{},delayMs=0}){
+  if(typeof enabled!=='function'||typeof createWindow!=='function'||typeof createSession!=='function'||typeof loadSession!=='function')throw Error('Invalid warm editor dependencies');
+- let state=null,timer=null,generation=0,creating=false;
++ let state=null,timer=null,later=null,generation=0,creating=false;const given=new WeakSet();
+  const clearTimer=()=>{if(timer!==null){clearTimeout(timer);timer=null;}};
++ const clearLater=()=>{clearTimeout(later);later=null;};
+  return {
++  schedule(ms){this.cancel();later=setTimeout(()=>{later=null;this.ensure();},ms);},
+   ensure(){
+    if(!enabled()||state||timer!==null||creating)return;
+    const token=++generation;creating=true;
+@@ -18,9 +20,11 @@ module.exports={create({enabled,createWindow,createSession,loadSession,onReady=(
+      if(!state||state.creating!==token)throw Error('Warm editor was replaced');
+      state={creating:token,session,owner,loading:true};
+      await loadSession(session);
++     if(given.has(owner))return;
+      if(!state||state.creating!==token)throw Error('Warm editor was replaced');
+      if(!state.ready)state={creating:token,session,owner,loading:true};
+     }catch(error){
++     if(owner&&given.has(owner))return;
+      if(state?.creating===token)state=null;
+      try{if(owner?.window&&!owner.window.isDestroyed()){owner.allowClose=true;owner.window.destroy();}}catch{}
+      log('warm-editor-failure');
+@@ -31,18 +35,19 @@ module.exports={create({enabled,createWindow,createSession,loadSession,onReady=(
+    if(!state?.session||state.ready||state.session.id!==sessionId)return false;
+    state={creating:state.creating,session:state.session,owner:state.owner,loading:false,ready:true};onReady(state.session);return true;
+   },
+-  take(){
+-   if(!state?.session||state.loading||!state.ready)return null;
+-   const warm=state;state=null;
++  // Also hands over an editor that is still loading: it opens the file as soon as it is ready.
++  take({loading=false}={}){
++   if(!state?.session||!state.ready&&!loading)return null;
++   const warm=state;state=null;creating=false;given.add(warm.owner);
+    warm.owner.window.show();
+    return warm;
+   },
+   cancel(){
+-   clearTimer();
++   clearTimer();clearLater();
+    if(!timer&&creating){generation++;creating=false;}
+   },
+   dispose(){
+-   clearTimer();generation++;creating=false;
++   clearTimer();clearLater();generation++;creating=false;
+    const warm=state;state=null;
+    if(!warm)return;
+    const owner=warm.owner;
+diff --git a/tests/desktop/close-recovery.test.cjs b/tests/desktop/close-recovery.test.cjs
+index c6cea07..e37844f 100644
+--- a/tests/desktop/close-recovery.test.cjs
++++ b/tests/desktop/close-recovery.test.cjs
+@@ -46,7 +46,7 @@ async function boot({extraArgs=[],platform=process.platform,document=false,failR
+   close(){let stopped=false;this.emit('close',{preventDefault(){stopped=true}});if(!stopped)this.closed=true}
+  }
+  if(overlayAvailable)Window.prototype.setTitleBarOverlay=function(value){this.overlay=value};
+- const ses={protocol:{handle(){}},webRequest:{onBeforeRequest(){}},setPermissionCheckHandler(){},setPermissionRequestHandler(){},on(){}};
++ const ses={protocol:{handle(){}},webRequest:{onBeforeRequest(){},onBeforeSendHeaders(){}},setPermissionCheckHandler(){},setPermissionRequestHandler(){},on(){}};
+  const electron={clipboard:{writeText(text){app.copiedDiagnostics=text}},safeStorage,app,BrowserWindow:Window,WebContentsView:View,ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){}},session:{fromPartition:()=>ses},net:{fetch(){}},shell:{openExternal(url){externalOpened.push(url)},showItemInFolder(target){onShow?.(target);}},Menu:{buildFromTemplate:x=>x,setApplicationMenu(menu){app.menu=menu}},Tray:class{constructor(){this.destroyed=false}setToolTip(){}setContextMenu(){}destroy(){this.destroyed=true}},nativeImage:{createFromPath:()=>({isEmpty:()=>true}),createEmpty:()=>({})},dialog:{showSaveDialog:async(_win,options)=>{saveDialogs.push(options);const value=saveResponses.shift();return typeof value==='function'?await value():value||{canceled:true}},showErrorBox:(...x)=>{throw Error('Unexpected startup error '+x)},showMessageBox:async(_win,options)=>{dialogs.push(options);dialogParents.push(_win);const response=responses.shift();return typeof response==='function'?await response():{response:response??0}}}};
+  const Base=load('./recovery.cjs').Recovery;
+  class Recovery extends Base{remove(id){removeCalls++;if(failRemove)return Promise.reject(Error('Injected recovery cleanup failure'));return super.remove(id)}}
+diff --git a/tests/desktop/home-templates.test.cjs b/tests/desktop/home-templates.test.cjs
+index 2de23aa..d385b84 100644
+--- a/tests/desktop/home-templates.test.cjs
++++ b/tests/desktop/home-templates.test.cjs
+@@ -25,5 +25,5 @@ test('native Home content keeps document-language defaults separate from display
+  assert(main.includes("require('./templates.cjs').resolve(selected,documentLanguage(),fontOptions)"));
+  assert(home.includes('template.title||t(template.titleKey)'));
+  assert(main.includes('defaultDocumentLanguage=locale.choose(preferred,languageInfo.supported)'));
+- const renderer=fs.readFileSync(path.join(__dirname,'../../desktop/renderer.js'),'utf8');assert(renderer.includes("editorConfig:{mode:file.readOnly?'view':'edit',lang:info.language"));
++ const renderer=fs.readFileSync(path.join(__dirname,'../../desktop/renderer.js'),'utf8');assert(renderer.includes("mode:readOnly?'view':'edit',lang:info.language"));
+ });
+diff --git a/tests/desktop/warm-converter-ready.test.cjs b/tests/desktop/warm-converter-ready.test.cjs
+index 300ad32..0d3b701 100644
+--- a/tests/desktop/warm-converter-ready.test.cjs
++++ b/tests/desktop/warm-converter-ready.test.cjs
+@@ -13,13 +13,14 @@ function fixture(){
+   postMessage(message){this.runtime=message.runtime;}
+  }
+  const ctx={
+-  window,Worker,AbortController,opening:false,editor:null,frame:null,main:null,controller:null,abort:null,
++  window,Worker,AbortController,opening:false,pendingRequested:false,editor:null,frame:null,main:null,controller:null,abort:null,
+   info:{language:'en'},$:()=>({}),script:async()=>{},installFonts:async()=>{},
+   document:{querySelector:()=>({contentWindow:frame})},
+-  eoDesktop:{perfTrace(){},warmRuntime:async()=>{reads++;return runtime;},
++  eoDesktop:{perfTrace(){},author:async()=>'Ada Example',warmRuntime:async()=>{reads++;return runtime;},
+    warmReady:async()=>{const warm=window.EOWarmEditor;selectedAtReady={runtime:warm.runtime,worker:warm.worker};}},
+   DocsAPI:{DocEditor:class{
+    constructor(_,options){
++    ctx.options=options;
+     frame={Worker,DE:{getController:()=>({api:{}})},EOWasmConvert:{formats:{}},Common:{ElixirLocal:{prepare(){}}}};
+     queueMicrotask(()=>options.events.onAppReady());
+    }
+@@ -28,6 +29,12 @@ function fixture(){
+  vm.createContext(ctx);vm.runInContext(source.slice(start,end),ctx);
+  return {ctx,workers,selectedAtReady:()=>selectedAtReady,reads:()=>reads};
+ }
++test('the editor kept ready is made like one for a document, so that it can edit',async()=>{
++ const f=fixture();assert.equal(await f.ctx.warmEditor(),true);
++ assert.equal(f.ctx.options.editorConfig.mode,'edit');
++ assert.equal(f.ctx.options.editorConfig.user.name,'Ada Example');
++ assert.equal(typeof f.ctx.options.events.onRequestRename,'function');
++});
+ test('Word prewarm publishes its exact converter runtime before reporting ready',async()=>{
+  const f=fixture();
+  assert.equal(await f.ctx.warmEditor(),true);
+diff --git a/tests/desktop/warm-editor.test.cjs b/tests/desktop/warm-editor.test.cjs
+index 6dbfe4a..62cafcc 100644
+--- a/tests/desktop/warm-editor.test.cjs
++++ b/tests/desktop/warm-editor.test.cjs
+@@ -70,3 +70,14 @@ test('disabled or failed warm editors leave no resident state',async()=>{
+  assert.equal(failed.manager.status().ready,false);assert.equal(failed.destroyed(),1);
+  failed.manager.dispose();assert.equal(failed.destroyed(),1);
+ });
++
++test('a file opened while the editor still loads gets this editor, and nobody closes its window',async()=>{
++ let release,owner;const logs=[];
++ const manager=warmEditor.create({enabled:()=>true,createWindow:()=>owner={id:'w',window:{shown:false,destroyed:false,isDestroyed(){return this.destroyed;},show(){this.shown=true;},destroy(){this.destroyed=true;}}},
++  createSession:()=>({id:'s'}),loadSession:()=>new Promise(resolve=>{release=resolve;}),log:code=>logs.push(code)});
++ manager.ensure();await new Promise(resolve=>setTimeout(resolve,5));
++ manager.cancel();assert.equal(manager.take(),null);
++ assert.equal(manager.take({loading:true}).session.id,'s');assert.equal(owner.window.shown,true);
++ release();await new Promise(setImmediate);
++ assert.equal(owner.window.destroyed,false);assert.deepEqual(logs,[]);assert.equal(manager.ready('s'),false);assert.equal(manager.status().creating,false);
++});
